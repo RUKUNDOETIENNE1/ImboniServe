@@ -25,6 +25,7 @@ import {
 } from '@/lib/intelligence'
 import { ServiceEventTransformer } from './event-transformer'
 import { SERVICE_SCORING_CONFIG, getComparisonPeriod } from './config'
+import { registerOperationsDomain } from '@/lib/intelligence/operations-domain'
 
 export class ServiceIntelligenceService {
   private engine: HospitalityIntelligenceEngineV2
@@ -32,7 +33,7 @@ export class ServiceIntelligenceService {
   private transformer: ServiceEventTransformer
 
   constructor() {
-    this.engine = createIntelligenceEngineV2(SERVICE_SCORING_CONFIG)
+    this.engine = createIntelligenceEngineV2({ ...SERVICE_SCORING_CONFIG, registerDomain: registerOperationsDomain })
     this.knowledgeBase = createKnowledgeBase({
       retention: {
         maxAge: 365, // Keep 1 year of history

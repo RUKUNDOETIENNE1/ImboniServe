@@ -140,6 +140,7 @@ export class KitchenIntelligenceService {
           start: timeRange.start,
           end: timeRange.end,
           label: timeRange.label,
+          durationMinutes: timeRange.durationMinutes,
         },
         timezone: 'Africa/Kigali',
         locale: 'en-RW',

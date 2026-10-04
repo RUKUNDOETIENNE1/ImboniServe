@@ -113,6 +113,12 @@ export class HospitalityIntelligenceEngineV2 {
     const recommendationEngine = new RecommendationEngine()
     const patternEngine = new PatternDetectionEngine()
     const comparisonEngine = new ComparisonEngine()
+    this.config.registerDomain?.({
+      problems: problemEngine,
+      highlights: highlightEngine,
+      patterns: patternEngine,
+      recommendations: recommendationEngine,
+    })
     const staffAnalyzer = new StaffAnalyzer()
     const kitchenAnalyzer = new KitchenAnalyzer()
     const journeyAnalyzer = new CustomerJourneyAnalyzer()

@@ -5,8 +5,8 @@
  * Retrieves existing intelligence reports and historical context.
  */
 
-import { createIntelligenceEngineV2, createKnowledgeBase, createPipeline } from '@/lib/intelligence'
-import type { StructuredIntelligenceReport, PipelineContext } from '@/lib/intelligence'
+import { createIntelligenceEngineV2 } from '@/lib/intelligence'
+import type { StructuredIntelligenceReport, IntelligenceContext } from '@/lib/intelligence'
 import type {
   DailyBriefingRequest,
   DailyBriefingResponse,
@@ -20,11 +20,12 @@ import {
   getOperationalEvents,
   queryHistoricalKnowledge,
   buildTimeRange,
+  createPersistentKnowledgeBase,
 } from '@/lib/intelligence/integration-helper'
 
 export class DailyBriefingService {
   private hie = createIntelligenceEngineV2()
-  private ikb = createKnowledgeBase()
+  private ikb = createPersistentKnowledgeBase()
   private builder = new BriefingBuilder()
 
   /**
@@ -136,12 +137,13 @@ export class DailyBriefingService {
       }
 
       // Build pipeline context
-      const context: PipelineContext = {
+      const context: IntelligenceContext = {
         businessId,
         timeRange: {
           start: timeRange.start,
           end: timeRange.end,
           label: timeRange.label,
+          durationMinutes: timeRange.durationMinutes,
         },
         timezone: 'Africa/Kigali',
         locale: 'en-RW',
@@ -227,7 +229,7 @@ export class DailyBriefingService {
       return {
         knowledge,
         timeline,
-        hasData: knowledge.total > 0 || timeline.events.length > 0,
+        hasData: knowledge.total > 0 || timeline.entries.length > 0,
       }
     } catch (error) {
       console.error('Failed to retrieve historical context:', error)
@@ -334,13 +336,13 @@ export class DailyBriefingService {
   }
 
   /**
-   * Get a specific briefing by ID
+   * Get a specific briefing by ID. Tenant-scoped: a report is only returned to its own business.
    */
-  async getBriefingById(briefingId: string): Promise<DailyBriefing | null> {
+  async getBriefingById(briefingId: string, businessId: string): Promise<DailyBriefing | null> {
     try {
       const { prisma } = await import('@/lib/prisma')
-      const report = await prisma.intelligenceReport.findUnique({
-        where: { id: briefingId },
+      const report = await prisma.intelligenceReport.findFirst({
+        where: { id: briefingId, businessId },
       })
 
       return report ? (report.data as any) : null

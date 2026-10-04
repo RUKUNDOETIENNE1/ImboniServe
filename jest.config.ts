@@ -2,9 +2,11 @@ import type { Config } from 'jest';
 
 const config: Config = {
   testEnvironment: 'node',
-  roots: ['<rootDir>/tests'],
+  roots: ['<rootDir>/tests', '<rootDir>/src/lib'],
   moduleNameMapper: {
     '^@/(.*)$': '<rootDir>/src/$1',
+    '^vitest$': '<rootDir>/tests/utils/vitest-shim.ts',
+    '^@tests/(.*)$': '<rootDir>/tests/$1',
   },
   transform: {
     '^.+\\.tsx?$': ['ts-jest', {
@@ -16,6 +18,7 @@ const config: Config = {
   testMatch: [
     '**/tests/**/*.test.ts',
     '**/tests/**/*.test.tsx',
+    '<rootDir>/src/lib/**/__tests__/**/*.test.ts',
   ],
   collectCoverageFrom: [
     'src/lib/services/**/*.ts',

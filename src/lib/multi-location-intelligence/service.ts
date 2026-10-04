@@ -99,7 +99,7 @@ export class PortfolioIntelligenceService {
         
         const context: PipelineContext = {
           businessId: restaurantId,
-          timeRange: { start: timeRange.start, end: timeRange.end, label: timeRange.label },
+          timeRange: { start: timeRange.start, end: timeRange.end, label: timeRange.label, durationMinutes: timeRange.durationMinutes },
           timezone: 'Africa/Kigali',
           locale: 'en-RW',
           scope: { scoring: true, problems: true, patterns: true },

@@ -38,6 +38,9 @@ const TICKET_EVENT_TYPE_MAP: Record<string, ReplayEventType> = {
   'INVALID_TRANSITION': 'INVALID_TRANSITION',
 }
 
+/** TicketEvent types that Replay (and therefore the intelligence adapter) can faithfully represent. */
+export const REPLAYABLE_TICKET_EVENT_TYPES = Object.keys(TICKET_EVENT_TYPE_MAP)
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Database Event Interface (from Prisma)
 // ─────────────────────────────────────────────────────────────────────────────

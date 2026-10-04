@@ -122,6 +122,11 @@ export class HighCompletionRateDetector implements HighlightDetector {
     const rate = (completed / total) * 100
 
     if (rate >= this.threshold) {
+      const lastCompleted = events
+        .filter(e => e.type === this.completedType)
+        .map(e => e.timestamp)
+        .sort()
+        .pop()
       return [{
         id: `high_completion_${Date.now()}`,
         type: 'high_completion_rate',
@@ -130,6 +135,7 @@ export class HighCompletionRateDetector implements HighlightDetector {
         description: `${rate.toFixed(1)}% of orders completed successfully`,
         value: rate,
         unit: 'percent',
+        timestamp: lastCompleted,
         confidence: 0.95,
         icon: 'check-circle',
         evidence: [{ type: 'aggregate', id: 'completion_rate', description: `${completed}/${total} orders` }],
@@ -161,6 +167,7 @@ export class TopPerformerDetector implements HighlightDetector {
       .sort((a, b) => b[1].count - a[1].count)[0]
 
     if (topStaff && topStaff[1].count > 10) {
+      const lastEvent = topStaff[1].events.map(e => e.timestamp).sort().pop()
       return [{
         id: `top_performer_${Date.now()}`,
         type: 'top_performer',
@@ -169,6 +176,7 @@ export class TopPerformerDetector implements HighlightDetector {
         description: `${topStaff[1].name} handled ${topStaff[1].count} operations`,
         value: topStaff[1].count,
         unit: 'operations',
+        timestamp: lastEvent,
         confidence: 0.85,
         icon: 'star',
         evidence: [{ type: 'staff_action', id: topStaff[0], description: topStaff[1].name }],

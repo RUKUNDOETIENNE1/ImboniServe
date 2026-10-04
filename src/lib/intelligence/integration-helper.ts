@@ -6,14 +6,16 @@
  */
 
 import { prisma } from '@/lib/prisma'
-import { createIntelligenceEngineV2, createKnowledgeBase, createPipeline } from '@/lib/intelligence'
+import { createIntelligenceEngineV2, createKnowledgeBase } from '@/lib/intelligence'
+import { createOperationsEngine } from './operations-domain'
 import type {
   IntelligenceContext,
   OperationalEvent,
   StructuredIntelligenceReport,
-  PipelineContext,
 } from '@/lib/intelligence'
 import { getBusinessDayBoundary } from '@/lib/utils/timezone'
+import { loadOperationalEvents } from './operational-source'
+import type { KnowledgeCategory } from './knowledge/types'
 
 export interface ReportCacheOptions {
   businessId: string
@@ -34,46 +36,64 @@ export interface EventRetrievalOptions {
   eventTypes?: string[]
 }
 
+/** An open period (end in the future) is re-generated once its cached report is older than this. */
+export const OPEN_PERIOD_REPORT_TTL_MS = 15 * 60 * 1000
+
+/**
+ * The durable IKB used by every intelligence consumer: KnowledgeEntry-backed, tenant-scoped.
+ * (createKnowledgeBase() without options remains the in-memory store used by unit tests.)
+ */
+export function createPersistentKnowledgeBase() {
+  return createKnowledgeBase({ storage: { type: 'database' } })
+}
+
 /**
  * Retrieve or generate an intelligence report.
- * 
- * 1. Check cache (IntelligenceReport table)
- * 2. If not cached or forceRegenerate, generate new report
- * 3. Cache the report
- * 4. Ingest into IKB
- * 5. Return report
+ *
+ * 1. Check cache (IntelligenceReport table, exact business/type/period match)
+ * 2. If not cached (or stale for an open period, or forceRegenerate), run HIE
+ * 3. Persist the report (idempotent per business/type/period)
+ * 4. Ingest the report into the durable IKB (KnowledgeEntry)
+ * 5. Return the report
+ *
+ * Returns null when there is no operational data for the period: intelligence is never
+ * fabricated from an empty input.
  */
 export async function getOrGenerateReport(
   options: ReportCacheOptions,
-  context: PipelineContext,
+  context: IntelligenceContext,
   events: OperationalEvent[]
 ): Promise<StructuredIntelligenceReport | null> {
   try {
-    // Step 1: Check cache (unless force regenerate)
     if (!options.forceRegenerate) {
       const cached = await getCachedReport(options)
-      if (cached) {
-        return cached
-      }
+      if (cached) return cached
     }
 
-    // Step 2: Generate new report using Intelligence Pipeline
-    const pipeline = createPipeline()
-    const result = await pipeline.process(context, events)
+    if (!events || events.length === 0) return null
 
-    if (!result.success || !result.data) {
+    const engine = createOperationsEngine()
+    const result = await engine.generateReport(
+      {
+        businessId: options.businessId,
+        timeRange: context.timeRange,
+        timezone: context.timezone,
+        locale: context.locale,
+        scope: context.scope,
+        comparisonPeriod: context.comparisonPeriod,
+        consumerConfig: context.consumerConfig,
+      },
+      events
+    )
+
+    if (!result.success || !result.report) {
       console.error('Failed to generate intelligence report:', result.error)
       return null
     }
 
-    const report = result.data
-
-    // Step 3: Cache the report
+    const report = result.report
     await cacheReport(options, report)
-
-    // Step 4: Ingest into IKB
-    const ikb = createKnowledgeBase()
-    await ikb.ingest(report)
+    await createPersistentKnowledgeBase().ingest(report)
 
     return report
   } catch (error) {
@@ -82,30 +102,35 @@ export async function getOrGenerateReport(
   }
 }
 
+function periodFilter(options: ReportCacheOptions) {
+  return {
+    businessId: options.businessId,
+    type: options.type,
+    AND: [
+      { reportingPeriod: { path: ['start'], equals: options.timeRange.start } },
+      { reportingPeriod: { path: ['end'], equals: options.timeRange.end } },
+    ],
+  }
+}
+
 /**
- * Get cached report from database
+ * Get cached report from the database (exact business + type + period).
+ * A report for a still-open period is only reused while fresh.
  */
 export async function getCachedReport(
   options: ReportCacheOptions
 ): Promise<StructuredIntelligenceReport | null> {
   try {
-    const report = await prisma.intelligenceReport.findFirst({
-      where: {
-        businessId: options.businessId,
-        type: options.type,
-        reportingPeriod: {
-          path: ['start'],
-          gte: options.timeRange.start,
-        },
-      },
-      orderBy: {
-        generatedAt: 'desc',
-      },
+    const row = await prisma.intelligenceReport.findFirst({
+      where: periodFilter(options),
+      orderBy: { generatedAt: 'desc' },
     })
+    if (!row) return null
 
-    if (!report) return null
+    const periodOpen = new Date(options.timeRange.end).getTime() > Date.now()
+    if (periodOpen && Date.now() - row.generatedAt.getTime() > OPEN_PERIOD_REPORT_TTL_MS) return null
 
-    return report.data as StructuredIntelligenceReport
+    return createIntelligenceEngineV2().deserializeReport(JSON.stringify(row.data))
   } catch (error) {
     console.error('Error retrieving cached report:', error)
     return null
@@ -113,70 +138,46 @@ export async function getCachedReport(
 }
 
 /**
- * Cache report in database
+ * Persist a report. Idempotent: one row per (business, type, period); regeneration updates it.
  */
 export async function cacheReport(
   options: ReportCacheOptions,
   report: StructuredIntelligenceReport
 ): Promise<void> {
   try {
-    await prisma.intelligenceReport.create({
-      data: {
-        id: report.metadata.id,
-        businessId: options.businessId,
-        type: options.type,
-        reportingPeriod: {
-          start: options.timeRange.start,
-          end: options.timeRange.end,
-        },
-        data: report as any,
-        confidence: report.confidenceMetrics.overall,
-        evidenceCount: Object.keys(report.evidenceRegistry).length,
-        generatedAt: new Date(report.metadata.generatedAt),
-      },
-    })
-  } catch (error) {
-    // Ignore duplicate errors (report already cached)
-    if (error instanceof Error && !error.message.includes('Unique constraint')) {
-      console.error('Error caching report:', error)
+    const data = JSON.parse(createIntelligenceEngineV2().serializeReport(report))
+    const fields = {
+      reportingPeriod: { start: options.timeRange.start, end: options.timeRange.end },
+      data,
+      confidence: report.confidence.overall,
+      evidenceCount: report.evidence?.totalEvidence ?? 0,
+      generatedAt: new Date(report.metadata.generatedAt),
     }
+    const existing = await prisma.intelligenceReport.findFirst({
+      where: periodFilter(options),
+      select: { id: true },
+    })
+    if (existing) {
+      await prisma.intelligenceReport.update({ where: { id: existing.id }, data: fields })
+    } else {
+      await prisma.intelligenceReport.create({
+        data: { businessId: options.businessId, type: options.type, ...fields },
+      })
+    }
+  } catch (error) {
+    console.error('Error caching report:', error)
   }
 }
 
 /**
- * Retrieve operational events from ReplayEvent table
+ * Retrieve operational events for HIE.
+ * Source of truth: TicketEvent ledger + completed Sales (see operational-source.ts).
  */
 export async function getOperationalEvents(
   options: EventRetrievalOptions
 ): Promise<OperationalEvent[]> {
   try {
-    const events = await prisma.replayEvent.findMany({
-      where: {
-        businessId: options.businessId,
-        timestamp: {
-          gte: new Date(options.timeRange.start),
-          lte: new Date(options.timeRange.end),
-        },
-        replayable: true,
-        ...(options.eventTypes && {
-          eventType: {
-            in: options.eventTypes,
-          },
-        }),
-      },
-      orderBy: {
-        timestamp: 'asc',
-      },
-    })
-
-    // Transform ReplayEvent to OperationalEvent
-    return events.map((event) => ({
-      id: event.id,
-      type: event.eventType,
-      timestamp: event.timestamp.toISOString(),
-      data: event.eventData as any,
-      businessId: event.businessId,
-    }))
+    return await loadOperationalEvents(options)
   } catch (error) {
     console.error('Error retrieving operational events:', error)
     return []
@@ -188,10 +189,10 @@ export async function getOperationalEvents(
  */
 export async function queryHistoricalKnowledge(
   businessId: string,
-  categories?: string[],
+  categories?: KnowledgeCategory[],
   limit: number = 100
 ) {
-  const ikb = createKnowledgeBase()
+  const ikb = createPersistentKnowledgeBase()
   return ikb.query({
     businessId,
     categories,
@@ -205,7 +206,7 @@ export async function queryHistoricalKnowledge(
  * Get knowledge timeline from IKB
  */
 export async function getKnowledgeTimeline(businessId: string, limit: number = 100) {
-  const ikb = createKnowledgeBase()
+  const ikb = createPersistentKnowledgeBase()
   return ikb.getTimeline(businessId, limit)
 }
 
@@ -213,7 +214,7 @@ export async function getKnowledgeTimeline(businessId: string, limit: number = 1
  * Check if something has happened before
  */
 export async function hasHappenedBefore(businessId: string, type: string): Promise<boolean> {
-  const ikb = createKnowledgeBase()
+  const ikb = createPersistentKnowledgeBase()
   return ikb.hasHappenedBefore(businessId, type)
 }
 
@@ -221,7 +222,7 @@ export async function hasHappenedBefore(businessId: string, type: string): Promi
  * Get occurrence frequency
  */
 export async function getOccurrenceFrequency(businessId: string, type: string): Promise<number> {
-  const ikb = createKnowledgeBase()
+  const ikb = createPersistentKnowledgeBase()
   return ikb.getOccurrenceFrequency(businessId, type)
 }
 
@@ -229,7 +230,7 @@ export async function getOccurrenceFrequency(businessId: string, type: string): 
  * Check if metric is improving
  */
 export async function isImproving(businessId: string, insightType: string): Promise<boolean> {
-  const ikb = createKnowledgeBase()
+  const ikb = createPersistentKnowledgeBase()
   return ikb.isImproving(businessId, insightType)
 }
 
@@ -237,14 +238,27 @@ export async function isImproving(businessId: string, insightType: string): Prom
  * Get historical evidence
  */
 export async function getHistoricalEvidence(businessId: string, type: string) {
-  const ikb = createKnowledgeBase()
+  const ikb = createPersistentKnowledgeBase()
   return ikb.getHistoricalEvidence(businessId, type)
 }
 
 /**
  * Build time range from period selection
  */
-export function buildTimeRange(period: string, customRange?: { start: string; end: string }, timezone: string = 'Africa/Kigali'): {
+export function buildTimeRange(
+  period: string,
+  customRange?: { start: string; end: string },
+  timezone: string = 'Africa/Kigali'
+): { start: string; end: string; label: string; durationMinutes: number } {
+  const base = buildTimeRangeBase(period, customRange, timezone)
+  const durationMinutes = Math.max(
+    0,
+    Math.round((new Date(base.end).getTime() - new Date(base.start).getTime()) / 60000)
+  )
+  return { ...base, durationMinutes }
+}
+
+function buildTimeRangeBase(period: string, customRange: { start: string; end: string } | undefined, timezone: string): {
   start: string
   end: string
   label: string

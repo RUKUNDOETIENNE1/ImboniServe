@@ -18,7 +18,22 @@ import type {
   KnowledgeCategory,
 } from './types'
 
-export class KnowledgeStore {
+/** Storage contract shared by the in-memory and durable (KnowledgeEntry) stores. */
+export interface IKnowledgeStore {
+  store(record: KnowledgeRecord): Promise<void>
+  storeMany(records: KnowledgeRecord[]): Promise<void>
+  query(query: KnowledgeQuery): Promise<KnowledgeQueryResult>
+  getTimeline(businessId: string, limit?: number): Promise<KnowledgeTimeline>
+  getInsightHistory(businessId: string, insightType: string): Promise<InsightHistory | null>
+  getInsightHistories(businessId: string): Promise<InsightHistory[]>
+  getStatistics(): Promise<StorageStatistics>
+  checkIntegrity(): Promise<IntegrityStatus>
+  clear(): Promise<void>
+  export(): Promise<KnowledgeRecord[]>
+  import(records: KnowledgeRecord[]): Promise<void>
+}
+
+export class KnowledgeStore implements IKnowledgeStore {
   private records: Map<string, KnowledgeRecord> = new Map()
   private businessIndex: Map<string, Set<string>> = new Map()
   private categoryIndex: Map<KnowledgeCategory, Set<string>> = new Map()

@@ -2,6 +2,7 @@
  * AI Copilot™ - End-to-End Demonstration
  */
 
+import '@tests/utils/empty-prisma'
 import { describe, it, expect } from 'vitest'
 import { createAICopilotService } from '../index'
 import type { ConversationRequest } from '../types'

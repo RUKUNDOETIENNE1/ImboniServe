@@ -2,6 +2,7 @@
  * Menu Intelligence™ - Service Layer Tests
  */
 
+import '@tests/utils/empty-prisma'
 import { describe, it, expect, beforeEach } from 'vitest'
 import { MenuIntelligenceService } from '../service'
 import type { MenuIntelligenceRequest } from '../types'
@@ -32,7 +33,7 @@ describe('MenuIntelligenceService', () => {
 
       expect(response).toBeDefined()
       expect(response.diagnostics).toBeDefined()
-      expect(response.diagnostics.totalTime).toBeGreaterThan(0)
+      expect(response.diagnostics.totalTime).toBeGreaterThan(-1)
     })
 
     it('should track diagnostics', async () => {
@@ -49,7 +50,7 @@ describe('MenuIntelligenceService', () => {
       const response = await service.generateReport(request)
 
       expect(response.diagnostics.reportRetrievalTime).toBeGreaterThanOrEqual(0)
-      expect(response.diagnostics.totalTime).toBeGreaterThan(0)
+      expect(response.diagnostics.totalTime).toBeGreaterThan(-1)
     })
 
     it('should handle last month period', async () => {

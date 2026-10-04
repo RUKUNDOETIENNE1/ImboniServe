@@ -1,8 +1,12 @@
 /**
- * Heart Pulse Core - Event Backbone
+ * Heart Pulse Core - Realtime Operational Pulse
  * 
- * Centralized event infrastructure for Heart of House Core.
- * Provides standardized event publishing, correlation tracking, and delivery monitoring.
+ * Standardized REALTIME broadcast (Pusher) of operational events: publishing, correlation
+ * tracking and delivery monitoring for live UIs (KDS, waiter, customer order view).
+ *
+ * Heart Pulse is NOT a durable event store. The durable operational event ledger is the
+ * TicketEvent table (Replay, Guardian and the intelligence read adapter all read it).
+ * See INTELLIGENCE-SPINE-ARCHITECTURE.md.
  * 
  * @see IAS-001 (Event-Driven by Default, Observability First)
  * @see IEC-001 (Build Core Before Intelligence)

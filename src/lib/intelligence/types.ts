@@ -550,6 +550,13 @@ export interface Evidence {
 export interface EngineConfig {
   /** Scoring configuration */
   scoring?: ScoringConfig
+
+  /**
+   * Domain registration hook: lets a consumer register its detectors / rules on the engines the
+   * pipeline uses. Without it the generic engine analyses (staff, kitchen, journey) but detects
+   * no problems, highlights, patterns or recommendations.
+   */
+  registerDomain?: (engines: DomainEngines) => void
   
   /** Problem detection thresholds */
   problemThresholds?: ProblemThresholds
@@ -559,6 +566,13 @@ export interface EngineConfig {
   
   /** Comparison settings */
   comparison?: ComparisonConfig
+}
+
+export interface DomainEngines {
+  problems: import('./problems').ProblemDetectionEngine
+  highlights: import('./highlights').HighlightDetectionEngine
+  patterns: import('./patterns').PatternDetectionEngine
+  recommendations: import('./recommendations').RecommendationEngine
 }
 
 export interface ScoringConfig {

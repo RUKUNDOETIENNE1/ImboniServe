@@ -2,6 +2,7 @@
  * Service Intelligence™ - Dashboard Builder Tests
  */
 
+import '@tests/utils/empty-prisma'
 import { describe, it, expect } from 'vitest'
 import { DashboardBuilder } from '../dashboard-builder'
 import type { StructuredIntelligenceReport } from '@/lib/intelligence'

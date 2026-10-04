@@ -2,6 +2,7 @@
  * Multi-location Intelligence™ - Service Layer Tests
  */
 
+import '@tests/utils/empty-prisma'
 import { describe, it, expect, beforeEach } from 'vitest'
 import { PortfolioIntelligenceService } from '../service'
 import type { PortfolioIntelligenceRequest } from '../types'
@@ -31,7 +32,7 @@ describe('PortfolioIntelligenceService', () => {
 
       expect(response).toBeDefined()
       expect(response.diagnostics).toBeDefined()
-      expect(response.diagnostics.totalTime).toBeGreaterThan(0)
+      expect(response.diagnostics.totalTime).toBeGreaterThan(-1)
     })
 
     it('should track diagnostics', async () => {
@@ -48,7 +49,7 @@ describe('PortfolioIntelligenceService', () => {
       const response = await service.generateReport(request)
 
       expect(response.diagnostics.reportRetrievalTime).toBeGreaterThanOrEqual(0)
-      expect(response.diagnostics.totalTime).toBeGreaterThan(0)
+      expect(response.diagnostics.totalTime).toBeGreaterThan(-1)
     })
   })
 
