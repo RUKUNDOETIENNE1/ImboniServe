@@ -64,13 +64,13 @@ export class PublishingStage implements IPipelineStage<
         scope: context.scope,
       }
 
+      const normalizedEvents = (context.cache.get('normalizedEvents') as OperationalEvent[]) || []
+
       // Build service summary
-      const serviceSummary = this.buildServiceSummary(input.normalization, input.analysis)
+      const serviceSummary = this.buildServiceSummary(input.normalization, input.analysis, normalizedEvents)
 
       // Build evidence registry
-      const evidenceRegistry = this.buildEvidenceRegistry(
-        context.cache.get('normalizedEvents') as OperationalEvent[]
-      )
+      const evidenceRegistry = this.buildEvidenceRegistry(normalizedEvents)
 
       // Build confidence metrics
       const confidenceMetrics = this.buildConfidenceMetrics(
@@ -148,8 +148,11 @@ export class PublishingStage implements IPipelineStage<
 
   private buildServiceSummary(
     normalization: NormalizationOutput,
-    analysis: AnalysisOutput
+    analysis: AnalysisOutput,
+    events: OperationalEvent[]
   ): ServiceSummary {
+    const completedOrders = events.filter((e) => e.type === 'order_completed').length
+    const cancelledOrders = events.filter((e) => e.type === 'order_canceled').length
     return {
       totalOrders: normalization.normalizedContext.totalOrders,
       totalEvents: normalization.normalizedContext.totalEvents,
@@ -158,17 +161,23 @@ export class PublishingStage implements IPipelineStage<
       averageServiceTimeSeconds: analysis.customerJourney?.averageJourneyDurationMinutes
         ? analysis.customerJourney.averageJourneyDurationMinutes * 60
         : 0,
-      completionRate: this.calculateCompletionRate(analysis),
+      completedOrders,
+      cancelledOrders,
+      completionRate: this.calculateCompletionRate(completedOrders, cancelledOrders),
       issueCount: analysis.problems?.length || 0,
       highlightCount: analysis.highlights?.length || 0,
     }
   }
 
-  private calculateCompletionRate(analysis: AnalysisOutput): number {
-    const completed = analysis.rawMetrics.totalOrders as number || 0
-    const canceled = 0
+  /**
+   * Share of orders that reached a terminal state which ended completed (not cancelled).
+   * Matches HighCompletionRateDetector's definition. Orders still open in the period are
+   * excluded from both sides — the rate describes resolution quality, not throughput.
+   */
+  private calculateCompletionRate(completed: number, canceled: number): number {
     const total = completed + canceled
-    return total > 0 ? (completed / total) * 100 : 100
+    if (total === 0) return 0
+    return (completed / total) * 100
   }
 
   private buildEvidenceRegistry(events: OperationalEvent[]): EvidenceRegistry {

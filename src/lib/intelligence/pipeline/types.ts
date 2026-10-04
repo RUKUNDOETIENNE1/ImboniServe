@@ -421,6 +421,10 @@ export interface ServiceSummary {
   totalEvents: number
   staffCount: number
   stationCount: number
+  /** Orders that reached ORDER_COMPLETED in the period. */
+  completedOrders?: number
+  /** Orders that reached ORDER_CANCELED in the period. */
+  cancelledOrders?: number
   averageServiceTimeSeconds: number
   averagePrepTimeSeconds?: number
   averagePaymentTimeSeconds?: number

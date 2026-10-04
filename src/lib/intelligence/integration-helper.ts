@@ -5,6 +5,7 @@
  * Handles caching, event retrieval, and report generation.
  */
 
+import { createHash } from 'crypto'
 import { prisma } from '@/lib/prisma'
 import { createIntelligenceEngineV2, createKnowledgeBase } from '@/lib/intelligence'
 import { createOperationsEngine } from './operations-domain'
@@ -138,6 +139,16 @@ export async function getCachedReport(
 }
 
 /**
+ * Deterministic row id for a logical report (business + type + period). Upserting on this id
+ * makes "one row per logical report" atomic — concurrent generations cannot produce
+ * duplicate rows the way a find-then-create sequence could.
+ */
+function reportRowId(options: ReportCacheOptions): string {
+  const key = [options.businessId, options.type, options.timeRange.start, options.timeRange.end].join('|')
+  return 'ir_' + createHash('sha1').update(key).digest('hex').slice(0, 30)
+}
+
+/**
  * Persist a report. Idempotent: one row per (business, type, period); regeneration updates it.
  */
 export async function cacheReport(
@@ -153,17 +164,12 @@ export async function cacheReport(
       evidenceCount: report.evidence?.totalEvidence ?? 0,
       generatedAt: new Date(report.metadata.generatedAt),
     }
-    const existing = await prisma.intelligenceReport.findFirst({
-      where: periodFilter(options),
-      select: { id: true },
+    const id = reportRowId(options)
+    await prisma.intelligenceReport.upsert({
+      where: { id },
+      create: { id, businessId: options.businessId, type: options.type, ...fields },
+      update: fields,
     })
-    if (existing) {
-      await prisma.intelligenceReport.update({ where: { id: existing.id }, data: fields })
-    } else {
-      await prisma.intelligenceReport.create({
-        data: { businessId: options.businessId, type: options.type, ...fields },
-      })
-    }
   } catch (error) {
     console.error('Error caching report:', error)
   }
@@ -256,6 +262,31 @@ export function buildTimeRange(
     Math.round((new Date(base.end).getTime() - new Date(base.start).getTime()) / 60000)
   )
   return { ...base, durationMinutes }
+}
+
+/**
+ * Build a time range from a caller-supplied period object with explicit timestamps
+ * ({ startTime, endTime, label }). Domain services (kitchen, menu, portfolio) carry
+ * their own period shapes whose named types ('lunch', 'dinner', 'this_month', ...)
+ * are NOT understood by buildTimeRange — use this for those.
+ */
+export function explicitTimeRange(period: { startTime: string; endTime: string; label?: string }): {
+  start: string
+  end: string
+  label: string
+  durationMinutes: number
+} {
+  const startMs = new Date(period.startTime).getTime()
+  const endMs = new Date(period.endTime).getTime()
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) {
+    throw new Error(`Invalid reporting period: ${period.startTime} → ${period.endTime}`)
+  }
+  return {
+    start: new Date(startMs).toISOString(),
+    end: new Date(endMs).toISOString(),
+    label: period.label || 'Selected period',
+    durationMinutes: Math.round((endMs - startMs) / 60000),
+  }
 }
 
 function buildTimeRangeBase(period: string, customRange: { start: string; end: string } | undefined, timezone: string): {

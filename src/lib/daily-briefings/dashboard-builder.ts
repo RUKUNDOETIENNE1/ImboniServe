@@ -78,7 +78,7 @@ export class DashboardBuilder {
         day: 'numeric',
       }),
       businessName: briefing.header.businessName,
-      restaurantName: briefing.header.restaurantName,
+      restaurantName: briefing.header.restaurantName ?? briefing.header.businessName,
       generatedTime: new Date(briefing.header.generatedTime).toLocaleTimeString('en-US', {
         hour: '2-digit',
         minute: '2-digit',
@@ -180,7 +180,7 @@ export class DashboardBuilder {
       description: highlight.description,
       category: highlight.category,
       value: highlight.value,
-      improvement: `+${highlight.improvement.toFixed(1)}%`,
+      improvement: highlight.improvement != null ? `+${highlight.improvement.toFixed(1)}%` : undefined,
       confidence: highlight.confidence,
       evidenceCount: highlight.evidenceCount,
       replayLink: highlight.replayLink,

@@ -79,7 +79,7 @@ describe('KitchenIntelligenceService', () => {
 
   describe('getReportById', () => {
     it('should retrieve a specific report', async () => {
-      const report = await service.getReportById('report_123')
+      const report = await service.getReportById('report_123', 'biz_test')
 
       // In current implementation, returns null (no database)
       expect(report).toBeNull()

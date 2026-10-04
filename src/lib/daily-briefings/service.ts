@@ -5,7 +5,6 @@
  * Retrieves existing intelligence reports and historical context.
  */
 
-import { createIntelligenceEngineV2 } from '@/lib/intelligence'
 import type { StructuredIntelligenceReport, IntelligenceContext } from '@/lib/intelligence'
 import type {
   DailyBriefingRequest,
@@ -24,7 +23,6 @@ import {
 } from '@/lib/intelligence/integration-helper'
 
 export class DailyBriefingService {
-  private hie = createIntelligenceEngineV2()
   private ikb = createPersistentKnowledgeBase()
   private builder = new BriefingBuilder()
 

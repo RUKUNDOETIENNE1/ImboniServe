@@ -61,6 +61,14 @@ const mockDb = {
       Object.assign(row, data)
       return row
     },
+    upsert: async ({ where, create, update }: any) => {
+      const existing = mockState.reports.find((r) => r.id === where.id)
+      const row = existing
+        ? Object.assign(existing, update, { updatedAt: new Date() })
+        : { id: where.id, createdAt: new Date(), updatedAt: new Date(), ...create }
+      if (!existing) mockState.reports.push(row)
+      return row
+    },
   },
   knowledgeEntry: {
     findMany: async ({ where, take }: any) =>
@@ -88,6 +96,7 @@ import {
   getOperationalEvents,
   getOrGenerateReport,
   createPersistentKnowledgeBase,
+  explicitTimeRange,
 } from '@/lib/intelligence/integration-helper'
 import { buildDailyBriefingView, getDailyBriefingView } from '@/lib/daily-briefings/pilot-view'
 
@@ -266,15 +275,51 @@ describe('HIE -> IntelligenceReport -> IKB (KnowledgeEntry)', () => {
     expect(report!.recommendations.some((r) => /delay/i.test(r.action || ''))).toBe(true)
   })
 
+  it('counts real cancellations — completionRate is not fabricated at 100%', async () => {
+    mockState.ticketEvents = []
+    mockState.sales = []
+    for (let o = 1; o <= 3; o++) {
+      const t0 = (o - 1) * 20
+      mockState.ticketEvents.push(
+        ticketRow('bizC', o, 0, 'ORDER_CREATED', t0, 'ACTIVE'),
+        ticketRow('bizC', o, 1, 'ITEM_PREPARING', t0 + 2, 'PREPARING'),
+        ticketRow('bizC', o, 1, 'ITEM_READY', t0 + 7, 'READY'),
+        ticketRow('bizC', o, 0, 'ORDER_COMPLETED', t0 + 8, 'COMPLETED')
+      )
+    }
+    mockState.ticketEvents.push(
+      ticketRow('bizC', 4, 0, 'ORDER_CREATED', 60, 'ACTIVE'),
+      ticketRow('bizC', 4, 0, 'ORDER_CANCELED', 65, 'CANCELED')
+    )
+    const events = await getOperationalEvents({ businessId: 'bizC', timeRange: DAY })
+    const report = await getOrGenerateReport(
+      { businessId: 'bizC', type: 'daily_briefing', timeRange: DAY },
+      { businessId: 'bizC', ...CTX } as any,
+      events
+    )
+    expect(report).not.toBeNull()
+    expect(report!.serviceSummary.completedOrders).toBe(3)
+    expect(report!.serviceSummary.cancelledOrders).toBe(1)
+    expect(report!.serviceSummary.completionRate).toBeCloseTo(75)
+  })
+
   it('persists exactly one IntelligenceReport per business/type/period (idempotent)', async () => {
     await generate('bizA')
     await generate('bizA') // cache hit
     await generate('bizA', true) // forced regeneration updates in place
     const rows = mockState.reports.filter((r) => r.businessId === 'bizA')
     expect(rows).toHaveLength(1)
+    expect(rows[0].id).toMatch(/^ir_[0-9a-f]{30}$/) // deterministic id → DB-level upsert, race-safe
     expect(rows[0].type).toBe('daily_briefing')
     expect(rows[0].reportingPeriod).toEqual(DAY)
     expect(rows[0].evidenceCount).toBeGreaterThan(0)
+  })
+
+  it('concurrent generation collapses to a single row (upsert on deterministic id)', async () => {
+    const [r1, r2] = await Promise.all([generate('bizA', true), generate('bizA', true)])
+    expect(r1).not.toBeNull()
+    expect(r2).not.toBeNull()
+    expect(mockState.reports.filter((r) => r.businessId === 'bizA')).toHaveLength(1)
   })
 
   it('persists knowledge in KnowledgeEntry, tenant-scoped, without duplicating on regeneration', async () => {
@@ -365,6 +410,20 @@ describe('architecture guards', () => {
       /prisma\.replayEvent|\.replayEvent\.(find|create|upsert)/.test(fs.readFileSync(f, 'utf8'))
     )
     expect(offenders).toEqual([])
+  })
+
+  it('explicitTimeRange accepts explicit bounds and rejects invalid ones', () => {
+    const tr = explicitTimeRange({
+      startTime: '2026-09-30T10:00:00.000Z',
+      endTime: '2026-09-30T14:00:00.000Z',
+      label: 'Lunch',
+    })
+    expect(tr.durationMinutes).toBe(240)
+    expect(tr.label).toBe('Lunch')
+    expect(() =>
+      explicitTimeRange({ startTime: '2026-09-30T14:00:00.000Z', endTime: '2026-09-30T10:00:00.000Z' })
+    ).toThrow(/Invalid reporting period/)
+    expect(() => explicitTimeRange({ startTime: 'nope', endTime: 'nah' })).toThrow(/Invalid reporting period/)
   })
 
   it('HeartPulse is documented as a realtime pulse, not a durable store', () => {

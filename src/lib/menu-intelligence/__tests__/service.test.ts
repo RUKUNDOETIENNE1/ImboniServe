@@ -80,7 +80,7 @@ describe('MenuIntelligenceService', () => {
 
   describe('getReportById', () => {
     it('should retrieve a specific report', async () => {
-      const report = await service.getReportById('report_123')
+      const report = await service.getReportById('report_123', 'biz_test')
 
       expect(report).toBeNull()
     })

@@ -15,9 +15,9 @@ import {
   getOrGenerateReport,
   getOperationalEvents,
   queryHistoricalKnowledge,
-  buildTimeRange,
+  explicitTimeRange,
 } from '@/lib/intelligence/integration-helper'
-import type { PipelineContext } from '@/lib/intelligence'
+import type { IntelligenceContext, KnowledgeCategory } from '@/lib/intelligence'
 
 export class PortfolioIntelligenceService {
   async generateReport(request: PortfolioIntelligenceRequest): Promise<PortfolioIntelligenceResponse> {
@@ -56,10 +56,11 @@ export class PortfolioIntelligenceService {
       let historicalContext = null
       if (request.includeHistorical) {
         const historicalStart = Date.now()
+        // IKB records are categorized by knowledge type, not domain — no filter
+        // retrieves all org knowledge (previous domain names matched nothing).
         historicalContext = await this.retrieveHistoricalContext(
           request.organizationId,
-          request.restaurantIds,
-          ['portfolio', 'operational', 'performance']
+          request.restaurantIds
         )
         diagnostics.historicalRetrievalTime = Date.now() - historicalStart
         diagnostics.historicalQueriesExecuted = historicalContext ? 1 : 0
@@ -85,7 +86,9 @@ export class PortfolioIntelligenceService {
 
   private async retrieveIntelligenceReports(organizationId: string, restaurantIds: string[] | undefined, period: any): Promise<any[]> {
     try {
-      const timeRange = buildTimeRange(period.period, period.customRange)
+      // PortfolioReportingPeriod carries explicit startTime/endTime — use them directly;
+      // buildTimeRange only understands named periods and 'this_month'/'quarter'/'year' are not among them.
+      const timeRange = explicitTimeRange(period)
       const reports: any[] = []
       const ids = restaurantIds || []
       
@@ -97,7 +100,7 @@ export class PortfolioIntelligenceService {
         
         if (events.length === 0) continue
         
-        const context: PipelineContext = {
+        const context: IntelligenceContext = {
           businessId: restaurantId,
           timeRange: { start: timeRange.start, end: timeRange.end, label: timeRange.label, durationMinutes: timeRange.durationMinutes },
           timezone: 'Africa/Kigali',
@@ -121,7 +124,7 @@ export class PortfolioIntelligenceService {
     }
   }
 
-  private async retrieveHistoricalContext(organizationId: string, restaurantIds: string[] | undefined, categories: string[]): Promise<any> {
+  private async retrieveHistoricalContext(organizationId: string, restaurantIds: string[] | undefined, categories?: KnowledgeCategory[]): Promise<any> {
     try {
       const knowledge = await queryHistoricalKnowledge(organizationId, categories, 100)
       return { knowledge, hasData: knowledge.total > 0 }
@@ -146,10 +149,10 @@ export class PortfolioIntelligenceService {
     }
   }
 
-  async getReportById(reportId: string) {
+  async getReportById(reportId: string, businessId: string) {
     try {
       const { prisma } = await import('@/lib/prisma')
-      const report = await prisma.intelligenceReport.findUnique({ where: { id: reportId } })
+      const report = await prisma.intelligenceReport.findFirst({ where: { id: reportId, businessId } })
       return report ? report.data : null
     } catch (error) {
       console.error('Failed to get report by ID:', error)
