@@ -82,7 +82,7 @@ export class KitchenDashboardBuilder {
         { label: 'Avg Completion', value: this.formatDuration(overview.completionAverage) },
         { label: 'Orders Processed', value: overview.ordersProcessed.toString() },
         { label: 'Orders Delayed', value: overview.ordersDelayed.toString(), color: overview.ordersDelayed > 0 ? 'text-orange-600' : 'text-green-600' },
-        { label: 'Recovery Score', value: `${overview.recoveryScore}/100` },
+        { label: 'Recovery Score', value: overview.recoveryScore !== undefined ? `${overview.recoveryScore}/100` : 'N/A' },
         { label: 'Trend', value: overview.trend, trend: overview.trend },
       ],
     }
@@ -105,13 +105,17 @@ export class KitchenDashboardBuilder {
 
     return {
       overall: perf.overall,
-      dimensions: [
-        { name: 'Speed', score: perf.dimensions.speed, color: this.getScoreColor(perf.dimensions.speed) },
-        { name: 'Consistency', score: perf.dimensions.consistency, color: this.getScoreColor(perf.dimensions.consistency) },
-        { name: 'Quality', score: perf.dimensions.quality, color: this.getScoreColor(perf.dimensions.quality) },
-        { name: 'Recovery', score: perf.dimensions.recovery, color: this.getScoreColor(perf.dimensions.recovery) },
-        { name: 'Efficiency', score: perf.dimensions.efficiency, color: this.getScoreColor(perf.dimensions.efficiency) },
-      ],
+      dimensions: (
+        [
+          ['Speed', perf.dimensions.speed],
+          ['Consistency', perf.dimensions.consistency],
+          ['Quality', perf.dimensions.quality],
+          ['Recovery', perf.dimensions.recovery],
+          ['Efficiency', perf.dimensions.efficiency],
+        ] as Array<[string, number | undefined]>
+      )
+        .filter(([, score]) => score !== undefined)
+        .map(([name, score]) => ({ name, score: score as number, color: this.getScoreColor(score as number) })),
       trend: perf.trend,
       trendIcon: trendIcons[perf.trend],
       trendColor: trendColors[perf.trend],
@@ -148,9 +152,9 @@ export class KitchenDashboardBuilder {
         statusIcon: statusIcons[station.status],
         metrics: [
           { label: 'Avg Prep', value: this.formatDuration(station.averagePreparation) },
-          { label: 'Queue', value: station.currentQueue.toString() },
+          { label: 'Peak Queue', value: station.peakQueue !== undefined ? station.peakQueue.toString() : 'N/A' },
           { label: 'Utilization', value: `${station.utilization}%` },
-          { label: 'Recovery', value: station.recovery },
+          ...(station.recovery ? [{ label: 'Recovery', value: station.recovery }] : []),
         ],
         issues: station.issues,
         highlights: station.highlights,
@@ -166,11 +170,11 @@ export class KitchenDashboardBuilder {
     return {
       averageQueue: queue.averageQueue,
       peakQueue: queue.peakQueue,
-      longestQueue: {
+      longestQueue: queue.longestQueue ? {
         station: queue.longestQueue.stationName,
         length: queue.longestQueue.length,
         time: this.formatDuration(queue.longestQueue.duration),
-      },
+      } : undefined,
       growth: queue.queueGrowth.map(g => ({
         station: g.stationName,
         metric: g.metric,
@@ -198,17 +202,17 @@ export class KitchenDashboardBuilder {
 
     return {
       average: this.formatDuration(prep.averagePreparation),
-      fastest: {
+      fastest: prep.fastestPreparation ? {
         recipe: prep.fastestPreparation.recipeName,
         time: this.formatDuration(prep.fastestPreparation.time),
         station: prep.fastestPreparation.stationName,
-      },
-      slowest: {
+      } : undefined,
+      slowest: prep.slowestPreparation ? {
         recipe: prep.slowestPreparation.recipeName,
         time: this.formatDuration(prep.slowestPreparation.time),
         station: prep.slowestPreparation.stationName,
         reason: prep.slowestPreparation.reason,
-      },
+      } : undefined,
       trend: prep.preparationTrend,
       trendIcon: prep.preparationTrend === 'improving' ? 'TrendingUp' : prep.preparationTrend === 'declining' ? 'TrendingDown' : 'Minus',
       distribution: [
@@ -251,14 +255,14 @@ export class KitchenDashboardBuilder {
     return {
       averageTime: this.formatDuration(recovery.averageRecoveryTime),
       score: recovery.recoveryScore,
-      fastest: {
+      fastest: recovery.fastestRecovery ? {
         event: recovery.fastestRecovery.event,
         time: this.formatDuration(recovery.fastestRecovery.time),
-      },
-      slowest: {
+      } : undefined,
+      slowest: recovery.slowestRecovery ? {
         event: recovery.slowestRecovery.event,
         time: this.formatDuration(recovery.slowestRecovery.time),
-      },
+      } : undefined,
       events: recovery.recoveryEvents.map(event => ({
         type: event.eventType,
         time: this.formatDuration(event.recoveryTime),

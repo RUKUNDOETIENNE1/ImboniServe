@@ -27,13 +27,17 @@ export class MenuDashboardBuilder {
       },
       performanceDisplay: {
         overall: report.performanceScore.overall,
-        dimensions: [
-          { name: 'Popularity', score: report.performanceScore.dimensions.popularity, color: this.getScoreColor(report.performanceScore.dimensions.popularity) },
-          { name: 'Efficiency', score: report.performanceScore.dimensions.efficiency, color: this.getScoreColor(report.performanceScore.dimensions.efficiency) },
-          { name: 'Consistency', score: report.performanceScore.dimensions.consistency, color: this.getScoreColor(report.performanceScore.dimensions.consistency) },
-          { name: 'Completion', score: report.performanceScore.dimensions.completion, color: this.getScoreColor(report.performanceScore.dimensions.completion) },
-          { name: 'Operational', score: report.performanceScore.dimensions.operational, color: this.getScoreColor(report.performanceScore.dimensions.operational) },
-        ],
+        dimensions: (
+          [
+            ['Popularity', report.performanceScore.dimensions.popularity],
+            ['Efficiency', report.performanceScore.dimensions.efficiency],
+            ['Consistency', report.performanceScore.dimensions.consistency],
+            ['Completion', report.performanceScore.dimensions.completion],
+            ['Operational', report.performanceScore.dimensions.operational],
+          ] as Array<[string, number | undefined]>
+        )
+          .filter(([, score]) => score !== undefined)
+          .map(([name, score]) => ({ name, score: score as number, color: this.getScoreColor(score as number) })),
         trend: report.performanceScore.trend,
         trendIcon: report.performanceScore.trend === 'improving' ? 'TrendingUp' : report.performanceScore.trend === 'declining' ? 'TrendingDown' : 'Minus',
         trendColor: report.performanceScore.trend === 'improving' ? 'text-green-600' : report.performanceScore.trend === 'declining' ? 'text-red-600' : 'text-gray-600',

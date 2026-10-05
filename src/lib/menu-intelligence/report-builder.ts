@@ -1,151 +1,453 @@
 /**
  * Menu Intelligence™ - Report Builder
- * Transforms Structured Intelligence Reports into Menu Intelligence Reports
+ *
+ * Transforms a real StructuredIntelligenceReport (HIE output over TicketEvent+Sale)
+ * into a Menu Intelligence Report. Per-dish metrics are aggregated from the
+ * report's own evidence events (item lifecycle events carry itemName +
+ * prepTimeSeconds). Anything the data cannot support — modifications,
+ * cancellation reasons, historical trends, bundles — is returned as an honest
+ * empty state, never fabricated.
  */
 
-import type { MenuIntelligenceReport, MenuIntelligenceRequest } from './types'
+import type {
+  MenuIntelligenceReport,
+  MenuIntelligenceRequest,
+  DishMetric,
+  DishIssue,
+} from './types'
+import type { StructuredIntelligenceReport, OperationalEvent } from '@/lib/intelligence'
+
+interface HistoricalContext {
+  knowledge?: { total: number; records?: unknown[] }
+  hasData?: boolean
+}
+
+interface DishStats {
+  name: string
+  station?: string
+  ordered: number
+  delivered: number
+  canceled: number
+  prepTimes: number[]
+}
+
+const PREP_DELAY_THRESHOLD_SECONDS = 15 * 60
 
 export class MenuReportBuilder {
-  build(intelligenceReport: any, historicalContext: any, request: MenuIntelligenceRequest): MenuIntelligenceReport {
-    const reportId = `menu_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
-    const now = new Date().toISOString()
+  build(
+    intelligenceReport: StructuredIntelligenceReport,
+    historicalContext: HistoricalContext | null,
+    request: MenuIntelligenceRequest
+  ): MenuIntelligenceReport {
+    const events = this.evidenceEvents(intelligenceReport)
+    const dishes = this.aggregateDishes(events)
+    const confidence = intelligenceReport.confidence?.overall ?? 0
+    const replayLink = intelligenceReport.replayLinks?.fullPeriod
+    const score = intelligenceReport.overallScore?.overall ?? 0
+
+    const dishList = Array.from(dishes.values())
+    const withPrep = dishList.filter((d) => d.prepTimes.length > 0)
+    const cancelled = dishList.filter((d) => d.canceled > 0)
+    const slow = withPrep.filter((d) => this.mean(d.prepTimes) > PREP_DELAY_THRESHOLD_SECONDS)
 
     return {
-      id: reportId,
+      id: intelligenceReport.metadata?.id ?? `menu_${Date.now()}`,
       businessId: request.businessId,
-      generatedAt: now,
+      generatedAt: intelligenceReport.metadata?.generatedAt ?? new Date().toISOString(),
       reportingPeriod: request.reportingPeriod,
+
       overview: {
-        overallScore: 85,
-        popularItems: ['Grilled Ribeye', 'House Burger', 'Pasta Carbonara'],
-        slowItems: ['Fish of the Day'],
-        cancelledItems: ['Lamb Chops'],
-        averagePreparationImpact: 180,
-        operationalTrend: 'improving',
-        confidence: 0.87,
-        status: 'good',
+        overallScore: score,
+        popularItems: [...dishList].sort((a, b) => b.ordered - a.ordered).slice(0, 5).map((d) => d.name),
+        slowItems: slow.map((d) => d.name),
+        cancelledItems: cancelled.map((d) => d.name),
+        averagePreparationImpact: withPrep.length
+          ? Math.round(this.mean(withPrep.flatMap((d) => d.prepTimes)))
+          : Math.round(intelligenceReport.serviceSummary?.averagePrepTimeSeconds ?? 0),
+        operationalTrend: intelligenceReport.overallScore?.trend ?? 'stable',
+        confidence,
+        status: this.statusFromScore(score),
       },
-      performanceScore: {
-        overall: 85,
-        dimensions: { popularity: 88, efficiency: 82, consistency: 87, completion: 90, operational: 83 },
-        trend: 'improving',
-        historicalComparison: { previousScore: 82, change: 3.7, changeDirection: 'up' },
-        confidence: 0.87,
-      },
+
+      performanceScore: this.buildPerformanceScore(intelligenceReport),
+
       topPerforming: {
-        mostOrdered: [{ dishName: 'Grilled Ribeye', value: 45, metric: 'orders', orderCount: 45, confidence: 0.92, evidenceCount: 15, replayLink: this.generateReplayLink('ribeye') }],
-        fastestPreparation: [{ dishName: 'House Salad', value: 45, metric: 'seconds', orderCount: 18, confidence: 0.90, evidenceCount: 12 }],
-        highestCompletion: [{ dishName: 'Pasta Carbonara', value: 98, metric: 'completion_rate', orderCount: 35, confidence: 0.91, evidenceCount: 14 }],
-        operationallyEfficient: [{ dishName: 'French Fries', value: 92, metric: 'efficiency', orderCount: 40, confidence: 0.89, evidenceCount: 16 }],
-        mostConsistent: [{ dishName: 'House Burger', value: 95, metric: 'consistency', orderCount: 38, confidence: 0.88, evidenceCount: 13 }],
-        evidenceCount: 70,
-        replayLink: this.generateReplayLink('top_performing'),
+        mostOrdered: this.toDishMetrics(
+          [...dishList].sort((a, b) => b.ordered - a.ordered).slice(0, 5),
+          (d) => d.ordered,
+          'orders',
+          confidence,
+          replayLink
+        ),
+        fastestPreparation: this.toDishMetrics(
+          [...withPrep].sort((a, b) => this.mean(a.prepTimes) - this.mean(b.prepTimes)).slice(0, 5),
+          (d) => Math.round(this.mean(d.prepTimes)),
+          'seconds',
+          confidence
+        ),
+        highestCompletion: this.toDishMetrics(
+          dishList
+            .filter((d) => d.delivered + d.canceled > 0)
+            .sort((a, b) => this.completionRate(b) - this.completionRate(a))
+            .slice(0, 5),
+          (d) => Math.round(this.completionRate(d) * 100),
+          'completion_rate',
+          confidence
+        ),
+        operationallyEfficient: [],
+        mostConsistent: this.toDishMetrics(
+          [...withPrep].filter((d) => d.prepTimes.length >= 2).sort((a, b) => this.cv(a.prepTimes) - this.cv(b.prepTimes)).slice(0, 5),
+          (d) => Math.round((1 - Math.min(this.cv(d.prepTimes), 1)) * 100),
+          'consistency',
+          confidence
+        ),
+        evidenceCount: dishList.reduce((n, d) => n + d.ordered + d.delivered + d.canceled + d.prepTimes.length, 0),
+        replayLink,
       },
+
       lowestPerforming: {
-        frequentlyCancelled: [{ dishName: 'Lamb Chops', issue: 'Frequently cancelled', severity: 'medium', impact: '8 cancellations', frequency: 'occasional', confidence: 0.82, evidenceCount: 8, replayLink: this.generateReplayLink('lamb_cancelled') }],
-        preparationDelays: [{ dishName: 'Fish of the Day', issue: 'Preparation delays', severity: 'low', impact: 'Average 2min delay', frequency: 'rare', confidence: 0.78, evidenceCount: 5 }],
-        highModification: [{ dishName: 'House Burger', issue: 'High modification rate', severity: 'low', impact: '42% modified', frequency: 'frequent', confidence: 0.85, evidenceCount: 15 }],
-        operationalImpact: [],
-        evidenceCount: 28,
-      },
-      preparationImpact: {
-        averageByDish: [
-          { dishName: 'Grilled Ribeye', averageTime: 420, minTime: 360, maxTime: 480, orderCount: 45, confidence: 0.88 },
-          { dishName: 'House Burger', averageTime: 180, minTime: 150, maxTime: 210, orderCount: 38, confidence: 0.90 },
-        ],
-        consistency: { consistent: ['French Fries', 'House Salad', 'Pasta Carbonara'], inconsistent: ['Fish of the Day'] },
-        variability: [{ dishName: 'Fish of the Day', variability: 'high', standardDeviation: 45, impact: 'Unpredictable preparation time' }],
-        operationalEffect: 'Most dishes show consistent preparation times',
-        evidenceCount: 120,
-        replayLink: this.generateReplayLink('preparation'),
-      },
-      popularityTrends: {
-        mostPopular: [{ dishName: 'Grilled Ribeye', orderCount: 45, trend: 'increasing', changePercentage: 12, confidence: 0.89 }],
-        fastestGrowing: [{ dishName: 'Pasta Carbonara', orderCount: 35, trend: 'increasing', changePercentage: 18, confidence: 0.87 }],
-        decliningPopularity: [{ dishName: 'Fish of the Day', orderCount: 8, trend: 'decreasing', changePercentage: -15, confidence: 0.82 }],
-        historicalPopularity: [{ dishName: 'Grilled Ribeye', currentOrders: 45, historicalAverage: 40, change: 12.5, trend: 'increasing' }],
-        trendDirection: 'improving',
-        evidenceCount: 150,
-        replayLink: this.generateReplayLink('popularity'),
-      },
-      cancellationAnalysis: {
-        cancelledDishes: [{ dishName: 'Lamb Chops', cancellationCount: 8, cancellationRate: 40, orderCount: 20, confidence: 0.82, evidenceCount: 8, replayLink: this.generateReplayLink('lamb_cancel') }],
-        cancellationReasons: [{ reason: 'Long preparation time', count: 5, affectedDishes: ['Lamb Chops'] }],
-        historicalFrequency: [{ dishName: 'Lamb Chops', frequency: 'occasional', pattern: 'Lunch rush periods', lastOccurrence: now }],
-        operationalImpact: 'Minimal impact on overall operations',
-        confidence: 0.80,
-        evidenceCount: 15,
-        replayLink: this.generateReplayLink('cancellations'),
-      },
-      modificationAnalysis: {
-        mostModified: [{ dishName: 'House Burger', modificationCount: 16, modificationRate: 42, orderCount: 38, confidence: 0.85 }],
-        commonModifications: [{ modification: 'No onions', count: 8, affectedDishes: ['House Burger'], operationalImpact: 'low' }],
-        operationalEffect: 'Modifications handled efficiently',
-        preparationImpact: 'Minimal preparation impact',
-        evidenceCount: 25,
-        replayLink: this.generateReplayLink('modifications'),
-      },
-      menuConsistency: {
-        preparationConsistency: [{ dishName: 'French Fries', consistencyScore: 95, variability: 'low', confidence: 0.92 }],
-        completionConsistency: [{ dishName: 'Pasta Carbonara', consistencyScore: 98, variability: 'low', confidence: 0.91 }],
-        operationalConsistency: 'High consistency across most menu items',
-        historicalComparison: { previousConsistency: 85, change: 5.8, trend: 'improving' },
-        confidence: 0.88,
-      },
-      crossSellingOpportunities: {
-        frequentlyOrderedTogether: [{ dishes: ['Grilled Ribeye', 'French Fries'], frequency: 32, confidence: 0.89, evidenceCount: 32 }],
-        naturalCombinations: [{ dishes: ['House Burger', 'French Fries'], frequency: 28, confidence: 0.87, evidenceCount: 28 }],
-        commonMealBundles: [{ bundleName: 'Steak & Sides', dishes: ['Grilled Ribeye', 'French Fries', 'House Salad'], frequency: 18 }],
-        historicalPatterns: [{ pattern: 'Lunch combo', dishes: ['House Burger', 'French Fries'], frequency: 45, timeOfDay: 'lunch', confidence: 0.88 }],
-        evidenceCount: 85,
-      },
-      highlights: [
-        {
-          id: 'highlight_1',
-          title: 'Pasta Carbonara Growing Popularity',
-          description: 'Orders increased by 18% compared to last period',
-          category: 'popularity',
-          dishesInvolved: ['Pasta Carbonara'],
-          improvement: 18,
-          confidence: 0.87,
-          evidenceCount: 12,
-          replayLink: this.generateReplayLink('pasta_growth'),
-          timestamp: now,
-        },
-      ],
-      issues: [
-        {
-          id: 'issue_1',
-          title: 'Lamb Chops High Cancellation Rate',
-          description: '40% cancellation rate during lunch service',
-          category: 'frequent_cancellation',
+        frequentlyCancelled: cancelled
+          .sort((a, b) => b.canceled - a.canceled)
+          .map((d): DishIssue => ({
+            dishName: d.name,
+            issue: 'Cancelled orders recorded',
+            severity: d.canceled >= 3 ? 'high' : d.canceled >= 2 ? 'medium' : 'low',
+            impact: `${d.canceled} of ${d.ordered} order(s) cancelled`,
+            frequency: 'first_time',
+            confidence,
+            evidenceCount: d.canceled,
+          })),
+        preparationDelays: slow.map((d): DishIssue => ({
+          dishName: d.name,
+          issue: 'Average preparation exceeds the delay threshold',
           severity: 'medium',
-          impact: '8 cancellations out of 20 orders',
-          dishesAffected: ['Lamb Chops'],
-          historicalRecurrence: 'occasional',
-          confidence: 0.82,
-          evidenceCount: 8,
-          replayLink: this.generateReplayLink('lamb_issue'),
-          timestamp: now,
-          recommendation: 'Consider reducing preparation time or adjusting lunch menu',
-        },
-      ],
-      historicalTrends: {
-        longTermPopularity: [{ dishName: 'Grilled Ribeye', trend: 'increasing', dataPoints: 30, confidence: 0.89 }],
-        historicalPerformance: [{ dishName: 'Pasta Carbonara', currentScore: 88, historicalAverage: 82, change: 7.3, trend: 'improving' }],
-        recurringIssues: [{ description: 'Lamb Chops cancellations during rush', dishesInvolved: ['Lamb Chops'], frequency: 3, lastOccurrence: now, pattern: 'Lunch rush', confidence: 0.80 }],
-        recurringSuccesses: [{ description: 'Ribeye consistent popularity', dishesInvolved: ['Grilled Ribeye'], frequency: 30, lastOccurrence: now, pattern: 'All service periods', confidence: 0.90 }],
-        trendDirection: 'improving',
-        confidence: 0.85,
-        evidenceCount: 75,
+          impact: `Average prep ${Math.round(this.mean(d.prepTimes))}s across ${d.prepTimes.length} measurement(s)`,
+          frequency: 'first_time',
+          confidence,
+          evidenceCount: d.prepTimes.length,
+        })),
+        highModification: [],
+        operationalImpact: [],
+        evidenceCount: cancelled.reduce((n, d) => n + d.canceled, 0) + slow.reduce((n, d) => n + d.prepTimes.length, 0),
       },
-      confidence: 0.85,
-      evidenceCount: 500,
-      replayAvailable: true,
+
+      preparationImpact: {
+        averageByDish: withPrep.map((d) => ({
+          dishName: d.name,
+          averageTime: Math.round(this.mean(d.prepTimes)),
+          minTime: Math.round(Math.min(...d.prepTimes)),
+          maxTime: Math.round(Math.max(...d.prepTimes)),
+          orderCount: d.ordered,
+          confidence,
+        })),
+        consistency: {
+          consistent: withPrep.filter((d) => this.cv(d.prepTimes) <= 0.25).map((d) => d.name),
+          inconsistent: withPrep.filter((d) => this.cv(d.prepTimes) > 0.25).map((d) => d.name),
+        },
+        variability: withPrep
+          .filter((d) => d.prepTimes.length >= 2)
+          .map((d) => {
+            const stddev = Math.sqrt(this.variance(d.prepTimes))
+            return {
+              dishName: d.name,
+              variability: stddev < 30 ? ('low' as const) : stddev < 90 ? ('medium' as const) : ('high' as const),
+              standardDeviation: Math.round(stddev),
+              impact: 'Measured from recorded preparation times',
+            }
+          }),
+        operationalEffect: withPrep.length
+          ? `${withPrep.length} dish(es) with measured preparation times`
+          : 'No per-dish preparation measurements in this period',
+        evidenceCount: withPrep.reduce((n, d) => n + d.prepTimes.length, 0),
+        replayLink,
+      },
+
+      popularityTrends: {
+        mostPopular: [...dishList]
+          .sort((a, b) => b.ordered - a.ordered)
+          .slice(0, 5)
+          .map((d) => ({ dishName: d.name, orderCount: d.ordered, trend: 'stable' as const, changePercentage: 0, confidence })),
+        fastestGrowing: [],
+        decliningPopularity: [],
+        historicalPopularity: [],
+        trendDirection: intelligenceReport.overallScore?.trend ?? 'stable',
+        evidenceCount: dishList.reduce((n, d) => n + d.ordered, 0),
+        replayLink,
+      },
+
+      cancellationAnalysis: {
+        cancelledDishes: cancelled.map((d) => ({
+          dishName: d.name,
+          cancellationCount: d.canceled,
+          cancellationRate: d.ordered > 0 ? Math.round((d.canceled / d.ordered) * 100) : 0,
+          orderCount: d.ordered,
+          confidence,
+          evidenceCount: d.canceled,
+        })),
+        cancellationReasons: [],
+        historicalFrequency: [],
+        operationalImpact:
+          cancelled.length > 0
+            ? `${cancelled.reduce((n, d) => n + d.canceled, 0)} item cancellation(s) across ${cancelled.length} dish(es)`
+            : 'No item cancellations recorded',
+        confidence,
+        evidenceCount: cancelled.reduce((n, d) => n + d.canceled, 0),
+        replayLink,
+      },
+
+      modificationAnalysis: {
+        mostModified: [],
+        commonModifications: [],
+        operationalEffect: 'No item modification data recorded',
+        preparationImpact: 'Not measured',
+        evidenceCount: 0,
+      },
+
+      menuConsistency: {
+        preparationConsistency: withPrep
+          .filter((d) => d.prepTimes.length >= 2)
+          .map((d) => ({
+            dishName: d.name,
+            consistencyScore: Math.round((1 - Math.min(this.cv(d.prepTimes), 1)) * 100),
+            variability: this.cv(d.prepTimes) <= 0.25 ? ('low' as const) : this.cv(d.prepTimes) <= 0.5 ? ('medium' as const) : ('high' as const),
+            confidence,
+          })),
+        completionConsistency: dishList
+          .filter((d) => d.delivered + d.canceled > 0)
+          .map((d) => ({
+            dishName: d.name,
+            consistencyScore: Math.round(this.completionRate(d) * 100),
+            variability: 'low' as const,
+            confidence,
+          })),
+        operationalConsistency: `${dishList.length} dish(es) observed in the period`,
+        confidence,
+      },
+
+      crossSellingOpportunities: this.buildCrossSelling(events, confidence),
+
+      highlights: this.buildHighlights(intelligenceReport),
+      issues: this.buildIssues(intelligenceReport, cancelled, slow, confidence),
+
+      historicalTrends: {
+        longTermPopularity: [],
+        historicalPerformance: [],
+        recurringIssues: [],
+        recurringSuccesses: [],
+        trendDirection: intelligenceReport.overallScore?.trend ?? 'stable',
+        confidence: historicalContext?.hasData ? confidence : 0,
+        evidenceCount: historicalContext?.hasData ? historicalContext.knowledge?.total ?? 0 : 0,
+      },
+
+      confidence,
+      evidenceCount: intelligenceReport.evidence?.totalEvidence ?? events.length,
+      replayAvailable: Boolean(replayLink),
     }
   }
 
-  private generateReplayLink(context: string): string {
-    return `/dashboard/service-replay?t=${new Date().toISOString()}&context=menu_${context}`
+  private buildPerformanceScore(report: StructuredIntelligenceReport) {
+    const dims = new Map((report.dimensionScores ?? []).map((d) => [d.id, d.score]))
+    const dimensions: Record<string, number> = {}
+    if (dims.has('completion_rate')) dimensions.completion = dims.get('completion_rate')!
+    if (dims.has('service_time')) dimensions.efficiency = dims.get('service_time')!
+    if (dims.has('prep_time')) dimensions.operational = dims.get('prep_time')!
+
+    return {
+      overall: report.overallScore?.overall ?? 0,
+      dimensions,
+      trend: report.overallScore?.trend ?? 'stable',
+      confidence: report.confidence?.overall ?? 0,
+    }
+  }
+
+  /** Real cross-selling: dishes co-occurring on the same order. */
+  private buildCrossSelling(events: OperationalEvent[], confidence: number) {
+    const itemsByOrder = new Map<string, Set<string>>()
+    for (const e of events) {
+      const name = e.data?.itemName as string | undefined
+      if (!name || !e.orderId) continue
+      if (e.type !== 'item_routed' && e.type !== 'item_created') continue
+      const set = itemsByOrder.get(e.orderId) ?? new Set<string>()
+      set.add(name)
+      itemsByOrder.set(e.orderId, set)
+    }
+
+    const pairCounts = new Map<string, { dishes: string[]; frequency: number }>()
+    for (const set of itemsByOrder.values()) {
+      const names = [...set].sort()
+      for (let i = 0; i < names.length; i++) {
+        for (let j = i + 1; j < names.length; j++) {
+          const key = `${names[i]}|${names[j]}`
+          const pair = pairCounts.get(key) ?? { dishes: [names[i], names[j]], frequency: 0 }
+          pair.frequency++
+          pairCounts.set(key, pair)
+        }
+      }
+    }
+
+    const pairs = Array.from(pairCounts.values())
+      .filter((p) => p.frequency >= 2)
+      .sort((a, b) => b.frequency - a.frequency)
+      .slice(0, 10)
+      .map((p) => ({ dishes: p.dishes, frequency: p.frequency, confidence, evidenceCount: p.frequency }))
+
+    return {
+      frequentlyOrderedTogether: pairs,
+      naturalCombinations: [],
+      commonMealBundles: [],
+      historicalPatterns: [],
+      evidenceCount: pairs.reduce((n, p) => n + p.frequency, 0),
+    }
+  }
+
+  private buildHighlights(report: StructuredIntelligenceReport) {
+    const replayLinks = report.replayLinks
+    return (report.highlights ?? []).map((h) => ({
+      id: h.id,
+      title: h.title,
+      description: h.description,
+      category: 'improvement' as const,
+      dishesInvolved: [],
+      value: typeof h.value === 'number' ? h.value.toString() : h.value,
+      confidence: h.confidence,
+      evidenceCount: h.evidence?.length ?? 0,
+      replayLink: replayLinks?.highlights instanceof Map ? replayLinks.highlights.get(h.id) : undefined,
+      timestamp: h.timestamp,
+    }))
+  }
+
+  private buildIssues(
+    report: StructuredIntelligenceReport,
+    cancelled: DishStats[],
+    slow: DishStats[],
+    confidence: number
+  ) {
+    const replayLinks = report.replayLinks
+    const detected = (report.problems ?? []).map((p) => ({
+      id: p.id,
+      title: p.title,
+      description: p.description,
+      category: 'operational_friction' as const,
+      severity: p.severity,
+      impact: p.impact?.description ?? p.description,
+      dishesAffected: [] as string[],
+      historicalRecurrence: 'first_time' as const,
+      confidence,
+      evidenceCount: p.evidence?.length ?? 0,
+      replayLink: replayLinks?.problems instanceof Map ? replayLinks.problems.get(p.id) : undefined,
+      timestamp: p.startTime,
+    }))
+
+    const dishIssues = cancelled.map((d, i) => ({
+      id: `dish_cancel_${i}`,
+      title: `${d.name} cancelled`,
+      description: `${d.canceled} cancellation(s) out of ${d.ordered} order(s)`,
+      category: 'frequent_cancellation' as const,
+      severity: (d.canceled >= 3 ? 'high' : 'medium') as 'high' | 'medium',
+      impact: `${d.canceled} cancelled`,
+      dishesAffected: [d.name],
+      historicalRecurrence: 'first_time' as const,
+      confidence,
+      evidenceCount: d.canceled,
+      timestamp: report.metadata?.generatedAt ?? new Date().toISOString(),
+    }))
+
+    const slowIssues = slow.map((d, i) => ({
+      id: `dish_delay_${i}`,
+      title: `${d.name} preparation delay`,
+      description: `Average preparation ${Math.round(this.mean(d.prepTimes))}s exceeds the delay threshold`,
+      category: 'preparation_bottleneck' as const,
+      severity: 'medium' as const,
+      impact: `${d.prepTimes.length} delayed measurement(s)`,
+      dishesAffected: [d.name],
+      historicalRecurrence: 'first_time' as const,
+      confidence,
+      evidenceCount: d.prepTimes.length,
+      timestamp: report.metadata?.generatedAt ?? new Date().toISOString(),
+    }))
+
+    return [...detected, ...dishIssues, ...slowIssues]
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // Evidence aggregation helpers
+  // ─────────────────────────────────────────────────────────────────────────
+
+  private evidenceEvents(report: StructuredIntelligenceReport): OperationalEvent[] {
+    const registry = report.evidence as { events?: Map<string, OperationalEvent> | Record<string, OperationalEvent> } | undefined
+    if (!registry?.events) return []
+    if (registry.events instanceof Map) return Array.from(registry.events.values())
+    return Object.values(registry.events)
+  }
+
+  private aggregateDishes(events: OperationalEvent[]): Map<string, DishStats> {
+    const dishes = new Map<string, DishStats>()
+    const countedItems = new Set<string>()
+
+    for (const e of events) {
+      const name = e.data?.itemName as string | undefined
+      if (!name) continue
+      const dish = dishes.get(name) ?? { name, ordered: 0, delivered: 0, canceled: 0, prepTimes: [] }
+      if (e.stationName) dish.station = e.stationName
+
+      const itemId = (e.data?.saleItemId as string) ?? `${e.orderId}:${name}`
+      if (e.type === 'item_routed' && !countedItems.has(itemId)) {
+        countedItems.add(itemId)
+        dish.ordered++
+      }
+      if (e.type === 'item_delivered') dish.delivered++
+      if (e.type === 'item_canceled') dish.canceled++
+      if (typeof e.data?.prepTimeSeconds === 'number') dish.prepTimes.push(e.data.prepTimeSeconds)
+
+      dishes.set(name, dish)
+    }
+    return dishes
+  }
+
+  private completionRate(d: DishStats): number {
+    const terminal = d.delivered + d.canceled
+    return terminal > 0 ? d.delivered / terminal : 0
+  }
+
+  private toDishMetrics(
+    dishes: DishStats[],
+    value: (d: DishStats) => number,
+    metric: string,
+    confidence: number,
+    replayLink?: string
+  ): DishMetric[] {
+    return dishes.map((d) => ({
+      dishName: d.name,
+      value: value(d),
+      metric,
+      orderCount: d.ordered,
+      confidence,
+      evidenceCount: d.ordered + d.delivered + d.canceled + d.prepTimes.length,
+      replayLink,
+    }))
+  }
+
+  private statusFromScore(score: number): 'excellent' | 'good' | 'fair' | 'needs_attention' | 'critical' {
+    if (score >= 90) return 'excellent'
+    if (score >= 75) return 'good'
+    if (score >= 60) return 'fair'
+    if (score >= 40) return 'needs_attention'
+    return 'critical'
+  }
+
+  private mean(xs: number[]): number {
+    return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0
+  }
+
+  private variance(xs: number[]): number {
+    if (xs.length === 0) return 0
+    const m = this.mean(xs)
+    return xs.reduce((s, x) => s + (x - m) ** 2, 0) / xs.length
+  }
+
+  private cv(xs: number[]): number {
+    if (xs.length < 2) return 0
+    const m = this.mean(xs)
+    return m === 0 ? 0 : Math.sqrt(this.variance(xs)) / m
   }
 }

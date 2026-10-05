@@ -59,7 +59,8 @@ export interface KitchenOverview {
   completionAverage: number // seconds
   ordersProcessed: number
   ordersDelayed: number
-  recoveryScore: number
+  /** Only present when real recovery evidence exists — never a fabricated default. */
+  recoveryScore?: number
   confidence: number
   trend: 'improving' | 'stable' | 'declining'
   status: 'excellent' | 'good' | 'fair' | 'needs_attention' | 'critical'
@@ -72,11 +73,11 @@ export interface KitchenOverview {
 export interface KitchenPerformanceScore {
   overall: number
   dimensions: {
-    speed: number
-    consistency: number
-    quality: number
-    recovery: number
-    efficiency: number
+    speed?: number
+    consistency?: number
+    quality?: number
+    recovery?: number
+    efficiency?: number
   }
   trend: 'improving' | 'stable' | 'declining'
   confidence: number
@@ -96,9 +97,11 @@ export interface StationHealth {
   stationName: string
   status: 'excellent' | 'good' | 'fair' | 'struggling' | 'critical'
   averagePreparation: number // seconds
-  currentQueue: number
+  /** Peak queue observed in the period (currentQueue is not knowable historically). */
+  peakQueue?: number
   utilization: number // percentage
-  recovery: 'fast' | 'moderate' | 'slow'
+  /** Present only when per-station recovery evidence exists. */
+  recovery?: 'fast' | 'moderate' | 'slow'
   confidence: number
   evidenceCount: number
   replayLink?: string
@@ -113,7 +116,8 @@ export interface StationHealth {
 export interface QueueAnalysis {
   queueGrowth: QueueMetric[]
   queueReduction: QueueMetric[]
-  longestQueue: {
+  /** Absent when no queue-pressure evidence exists in the period. */
+  longestQueue?: {
     stationName: string
     length: number
     timestamp: string
@@ -144,18 +148,20 @@ export interface QueueMetric {
 
 export interface PreparationAnalysis {
   averagePreparation: number // seconds
-  fastestPreparation: {
+  /** Absent when no per-dish preparation measurements exist. */
+  fastestPreparation?: {
     recipeName: string
     time: number
     stationName: string
   }
-  slowestPreparation: {
+  slowestPreparation?: {
     recipeName: string
     time: number
     stationName: string
     reason?: string
   }
-  preparationTrend: 'improving' | 'stable' | 'declining'
+  /** Absent when no historical baseline exists to trend against. */
+  preparationTrend?: 'improving' | 'stable' | 'declining'
   preparationDistribution: {
     under30s: number
     under60s: number
@@ -192,17 +198,19 @@ export interface KitchenBottleneck {
 export interface RecoveryAnalysis {
   recoveryEvents: RecoveryEvent[]
   averageRecoveryTime: number // seconds
-  fastestRecovery: {
+  /** Absent when no recovery events were observed. */
+  fastestRecovery?: {
     event: string
     time: number
     timestamp: string
   }
-  slowestRecovery: {
+  slowestRecovery?: {
     event: string
     time: number
     timestamp: string
   }
-  recoveryScore: number
+  /** Absent when no recovery evidence exists — never a fabricated default. */
+  recoveryScore?: number
   evidenceCount: number
   replayLink?: string
 }
@@ -575,7 +583,7 @@ export interface StationDisplay {
 export interface QueueDisplay {
   averageQueue: number
   peakQueue: number
-  longestQueue: {
+  longestQueue?: {
     station: string
     length: number
     time: string
@@ -598,19 +606,19 @@ export interface QueueDisplay {
 
 export interface PreparationDisplay {
   average: string
-  fastest: {
+  fastest?: {
     recipe: string
     time: string
     station: string
   }
-  slowest: {
+  slowest?: {
     recipe: string
     time: string
     station: string
     reason?: string
   }
-  trend: string
-  trendIcon: string
+  trend?: string
+  trendIcon?: string
   distribution: Array<{
     range: string
     count: number
@@ -636,12 +644,12 @@ export interface BottleneckCard {
 
 export interface RecoveryDisplay {
   averageTime: string
-  score: number
-  fastest: {
+  score?: number
+  fastest?: {
     event: string
     time: string
   }
-  slowest: {
+  slowest?: {
     event: string
     time: string
   }

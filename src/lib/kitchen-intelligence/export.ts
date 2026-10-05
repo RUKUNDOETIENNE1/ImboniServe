@@ -71,7 +71,7 @@ export class KitchenExporter {
       sections.push(`### ${station.stationName}`)
       sections.push(`- **Status:** ${station.status}`)
       sections.push(`- **Avg Preparation:** ${station.averagePreparation}s`)
-      sections.push(`- **Queue:** ${station.currentQueue}`)
+      sections.push(`- **Peak Queue:** ${station.peakQueue ?? 'N/A'}`)
       sections.push(`- **Utilization:** ${station.utilization}%\n`)
     })
 
