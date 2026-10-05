@@ -14,6 +14,7 @@ import { DelayDetector, FailureRateDetector } from './problems'
 import { HighCompletionRateDetector, TopPerformerDetector } from './highlights'
 import { DemandPatternDetector } from './patterns'
 import { ProblemBasedRecommendationGenerator, DelayRecommendationRule } from './recommendations'
+import { AverageTimeCalculator, CustomCalculator } from './scoring'
 import { SERVICE_SCORING_CONFIG } from '@/lib/service-intelligence/v2/config'
 
 /** Default policy thresholds (explicit, adjustable in one place). */
@@ -49,6 +50,22 @@ export function registerOperationsDomain(engines: DomainEngines): void {
   const problemBased = new ProblemBasedRecommendationGenerator()
   problemBased.registerRule('prep_delay', new DelayRecommendationRule())
   engines.recommendations.registerGenerator(problemBased)
+
+  // Dimension scoring: only the dimensions the operational event stream can actually
+  // measure are registered — kitchen_utilization and payment_time stay unregistered so
+  // they are excluded from the weighted score rather than reported as a fake 0.
+  engines.scoring?.registerCalculator('prep_time', new AverageTimeCalculator('PREPARING', 'READY'))
+  engines.scoring?.registerCalculator('service_time', new AverageTimeCalculator('ACTIVE', 'COMPLETED'))
+  // completion_rate uses the same terminal-only semantics as ServiceSummary.completionRate.
+  engines.scoring?.registerCalculator(
+    'completion_rate',
+    new CustomCalculator((events) => {
+      const completed = events.filter((e) => e.type === 'order_completed').length
+      const cancelled = events.filter((e) => e.type === 'order_canceled').length
+      const terminal = completed + cancelled
+      return { value: terminal > 0 ? (completed / terminal) * 100 : 0 }
+    })
+  )
 }
 
 /** The HIE engine used for live tenant intelligence. */

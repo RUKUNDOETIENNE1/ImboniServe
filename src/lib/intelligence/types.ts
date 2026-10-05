@@ -573,6 +573,8 @@ export interface DomainEngines {
   highlights: import('./highlights').HighlightDetectionEngine
   patterns: import('./patterns').PatternDetectionEngine
   recommendations: import('./recommendations').RecommendationEngine
+  /** Present only when EngineConfig.scoring is configured; lets a domain register dimension calculators. */
+  scoring?: import('./scoring').ScoringEngine
 }
 
 export interface ScoringConfig {

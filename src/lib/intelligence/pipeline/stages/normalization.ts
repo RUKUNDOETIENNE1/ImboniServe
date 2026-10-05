@@ -58,8 +58,10 @@ export class NormalizationStage implements IPipelineStage<OperationalEvent[], No
       // Build normalized context
       const normalizedContext = this.buildContext(normalizedEvents, context)
 
-      // Calculate data quality
-      const dataQuality = this.calculateDataQuality(normalizedEvents, issues)
+      // Calculate data quality and attach it — the scoring stage multiplies
+      // confidence by this; leaving it at the hardcoded zero silently zeroes
+      // report confidence for every input.
+      normalizedContext.dataQuality = this.calculateDataQuality(normalizedEvents, issues)
 
       const statistics: NormalizationStatistics = {
         originalEventCount: originalCount,

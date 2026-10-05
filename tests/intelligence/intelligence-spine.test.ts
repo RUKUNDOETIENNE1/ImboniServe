@@ -303,6 +303,17 @@ describe('HIE -> IntelligenceReport -> IKB (KnowledgeEntry)', () => {
     expect(report!.serviceSummary.completionRate).toBeCloseTo(75)
   })
 
+  it('computes real dimension scores instead of a permanent zero', async () => {
+    const report = await generate('bizA', true)
+    const dims = report!.overallScore.dimensions
+    const ids = dims.map((d: any) => d.id)
+    expect(ids).toEqual(expect.arrayContaining(['prep_time', 'service_time', 'completion_rate']))
+    // dimensions the event stream cannot measure must be absent, not faked
+    expect(ids).not.toContain('kitchen_utilization')
+    expect(ids).not.toContain('payment_time')
+    expect(report!.overallScore.overall).toBeGreaterThan(0)
+  })
+
   it('persists exactly one IntelligenceReport per business/type/period (idempotent)', async () => {
     await generate('bizA')
     await generate('bizA') // cache hit

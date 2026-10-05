@@ -118,6 +118,7 @@ export class HospitalityIntelligenceEngineV2 {
       highlights: highlightEngine,
       patterns: patternEngine,
       recommendations: recommendationEngine,
+      scoring: scoringEngine,
     })
     const staffAnalyzer = new StaffAnalyzer()
     const kitchenAnalyzer = new KitchenAnalyzer()
