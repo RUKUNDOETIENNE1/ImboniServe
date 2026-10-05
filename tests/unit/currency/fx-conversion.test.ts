@@ -283,7 +283,9 @@ describe('FX Conversion: convertMinorUnits', () => {
   })
 
   it('historical rate lookup uses asOf date', async () => {
-    const historicalDate = new Date('2026-09-20')
+    // A fixed calendar date eventually crosses the service's 168h staleness
+    // guard; use a recent relative date so the asOf lookup stays exercised.
+    const historicalDate = new Date(Date.now() - 24 * 60 * 60 * 1000)
     prisma.currencyExchangeRate.findFirst.mockResolvedValue(
       mockRateRow({
         id: 'r-hist',

@@ -54,8 +54,20 @@ export async function calculateOrderPricing(
   taxMode: 'INCLUSIVE' | 'EXCLUSIVE' = 'EXCLUSIVE',
   taxRate: number = 18.0
 ): Promise<OrderPricing> {
-  // 1. Fetch menu items and calculate subtotal
-  const menuItemIds = items.map(item => item.menuItemId);
+  // Reject empty orders and invalid quantities — the API layer enforces this
+  // via Zod, but the service must not price meaningless orders for other callers.
+  if (items.length === 0) {
+    throw new Error('Order must have at least one item');
+  }
+  for (const item of items) {
+    if (!Number.isInteger(item.quantity) || item.quantity <= 0) {
+      throw new Error('Item quantity must be a positive integer');
+    }
+  }
+
+  // 1. Fetch menu items and calculate subtotal.
+  // Dedupe: an order may list the same menu item on multiple lines.
+  const menuItemIds = [...new Set(items.map(item => item.menuItemId))];
   const menuItems = await prisma.menuItem.findMany({
     where: {
       id: { in: menuItemIds },
@@ -63,7 +75,7 @@ export async function calculateOrderPricing(
       isAvailable: true
     }
   });
-  
+
   if (menuItems.length !== menuItemIds.length) {
     throw new Error('Some menu items not found or unavailable');
   }

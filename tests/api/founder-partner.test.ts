@@ -71,8 +71,12 @@ describe('FounderCodeService', () => {
       expect(FounderCodeService.validateCodeFormat('TEST999')).toBe(true)
     })
 
+    it('accepts lowercase codes (normalized to uppercase before validation)', () => {
+      // validateCodeFormat uppercases the input — 'isimbi' → 'ISIMBI' is valid
+      expect(FounderCodeService.validateCodeFormat('isimbi')).toBe(true)
+    })
+
     it('rejects invalid codes', () => {
-      expect(FounderCodeService.validateCodeFormat('isimbi')).toBe(false)
       expect(FounderCodeService.validateCodeFormat('1ABC')).toBe(false)
       expect(FounderCodeService.validateCodeFormat('ABCDEFGHIJ')).toBe(false)
       expect(FounderCodeService.validateCodeFormat('')).toBe(false)

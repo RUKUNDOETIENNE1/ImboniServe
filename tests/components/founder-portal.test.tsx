@@ -5,6 +5,23 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import '@testing-library/jest-dom'
 
+// Portal components read the display currency through useCurrency(), which
+// requires a LocaleProvider. Mock the hook rather than mounting the full
+// provider (which performs async session/localStorage initialization).
+jest.mock('@/contexts/LocaleContext', () => ({
+  useCurrency: () => ({ currency: 'RWF', setCurrency: jest.fn() }),
+  useLocale: () => ({
+    currency: 'RWF',
+    timezone: 'Africa/Kigali',
+    locale: 'en',
+    isLoading: false,
+    setCurrency: jest.fn(),
+    setTimezone: jest.fn(),
+    setLocale: jest.fn(),
+  }),
+  LocaleProvider: ({ children }: { children: React.ReactNode }) => children,
+}))
+
 // Component imports
 import PartnerWelcomeCard from '@/components/portal/PartnerWelcomeCard'
 import SuccessSnapshot from '@/components/portal/SuccessSnapshot'

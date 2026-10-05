@@ -650,7 +650,7 @@ describe('RestaurantEcosystem', () => {
 
   it('should render empty state', () => {
     render(<RestaurantEcosystem data={null} />)
-    expect(screen.getByText('Restaurant ecosystem data unavailable.')).toBeInTheDocument()
+    expect(screen.getByText('Hospitality business ecosystem data unavailable.')).toBeInTheDocument()
   })
 
   it('should handle missing performers gracefully', () => {

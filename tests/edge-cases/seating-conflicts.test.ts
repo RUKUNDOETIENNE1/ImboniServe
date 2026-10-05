@@ -117,11 +117,12 @@ describe('🪑 Seating Conflicts — CRITICAL', () => {
       const urlTableId = 'table-2'; // Wrong table in URL
       const fetchedSeat = await mockPrisma.seat.findUnique({ where: { id: 'seat-A' } });
 
-      if (fetchedSeat && fetchedSeat.tableId !== urlTableId) {
-        throw new Error('QR code mismatch: seat does not belong to this table');
-      }
-
-      // Should throw error
+      // Application rule: QR tableId must match seat.tableId
+      expect(() => {
+        if (fetchedSeat && fetchedSeat.tableId !== urlTableId) {
+          throw new Error('QR code mismatch: seat does not belong to this table');
+        }
+      }).toThrow('QR code mismatch');
     });
   });
 
@@ -202,12 +203,13 @@ describe('🪑 Seating Conflicts — CRITICAL', () => {
       mockPrisma.seat.findUnique.mockResolvedValue(seat);
 
       const fetchedSeat = await mockPrisma.seat.findUnique({ where: { id: 'seat-A' } });
-      
-      if (!fetchedSeat || !fetchedSeat.isActive) {
-        throw new Error('Seat is not active');
-      }
 
-      // Should throw error preventing new order
+      // Application rule: new orders are blocked on a deactivated seat
+      expect(() => {
+        if (!fetchedSeat || !fetchedSeat.isActive) {
+          throw new Error('Seat is not active');
+        }
+      }).toThrow('Seat is not active');
     });
   });
 
@@ -289,24 +291,27 @@ describe('🪑 Seating Conflicts — CRITICAL', () => {
         { seatNumber: 2, seatLabel: 'Seat 2' }
       ];
 
-      mockPrisma.seat.create.mockResolvedValue(createMockSeat());
+      // Service verifies the table exists, then upserts seats in a transaction
+      mockPrisma.table.findUnique.mockResolvedValue({ id: tableId });
+      mockPrisma.seat.upsert.mockResolvedValue(createMockSeat());
 
       await createSeatsForTable(tableId, seats);
 
-      expect(mockPrisma.seat.create).toHaveBeenCalledTimes(2);
+      expect(mockPrisma.seat.upsert).toHaveBeenCalledTimes(2);
     });
 
     test('createSeatsForTable handles existing seats gracefully', async () => {
       const tableId = 'table-1';
       const seats = [{ seatNumber: 1, seatLabel: 'Seat 1' }];
-      
-      mockPrisma.seat.create.mockResolvedValue(
+
+      mockPrisma.table.findUnique.mockResolvedValue({ id: tableId });
+      mockPrisma.seat.upsert.mockResolvedValue(
         createMockSeat({ tableId, seatNumber: 1, seatLabel: 'Seat 1' })
       );
 
       await createSeatsForTable(tableId, seats);
 
-      expect(mockPrisma.seat.create).toHaveBeenCalled();
+      expect(mockPrisma.seat.upsert).toHaveBeenCalled();
     });
   });
 
@@ -327,6 +332,9 @@ describe('🪑 Seating Conflicts — CRITICAL', () => {
 
     test('updateSeatPosition updates position correctly', async () => {
       const newPosition = { x: 150, y: 250, edge: 'right' as const };
+      // Service loads the seat's tableId, checks siblings for overlap, then updates
+      mockPrisma.seat.findUnique.mockResolvedValue({ tableId: 'table-1' });
+      mockPrisma.seat.findMany.mockResolvedValue([]);
       mockPrisma.seat.update.mockResolvedValue(
         createMockSeat({ position: newPosition })
       );

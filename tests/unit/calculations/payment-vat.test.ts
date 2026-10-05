@@ -12,6 +12,7 @@ jest.mock('@/lib/prisma', () => ({
     business: { findUnique: jest.fn() },
     paymentTransaction: { create: jest.fn(), update: jest.fn() },
     reservation: { findUnique: jest.fn() },
+    sale: { findFirst: jest.fn() },
   },
 }))
 
@@ -68,6 +69,9 @@ describe('VAT on payment paths', () => {
 
   it('InTouch initiate records 18% VAT for a configured RW business', async () => {
     prisma.business.findUnique.mockResolvedValue({ currency: 'RWF', taxRate: 18 })
+    // orderId resolves to a business-owned Sale; the amount is derived from it
+    // (RWF 1,000 => 105,000 cent gross after the 5% all-inclusive payment fee).
+    prisma.sale.findFirst.mockResolvedValue({ id: 'o1', totalAmountCents: 100000 })
     const handler = require('@/pages/api/payments/intouch/initiate').default
     const { req, res } = reqRes({ amount: 1000, phone: '0780000000', orderId: 'o1' })
     await handler(req, res)
@@ -82,6 +86,7 @@ describe('VAT on payment paths', () => {
 
   it('InTouch initiate records 0 VAT only when business has no configured rate', async () => {
     prisma.business.findUnique.mockResolvedValue({ currency: 'RWF', taxRate: null })
+    prisma.sale.findFirst.mockResolvedValue({ id: 'o1', totalAmountCents: 100000 })
     const handler = require('@/pages/api/payments/intouch/initiate').default
     const { req, res } = reqRes({ amount: 1000, phone: '0780000000', orderId: 'o1' })
     await handler(req, res)
