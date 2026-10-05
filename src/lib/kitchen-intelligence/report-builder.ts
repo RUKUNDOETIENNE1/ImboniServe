@@ -58,7 +58,7 @@ export class KitchenReportBuilder {
       generatedAt: intelligenceReport.metadata?.generatedAt ?? new Date().toISOString(),
       reportingPeriod: request.reportingPeriod,
 
-      overview: this.buildOverview(intelligenceReport),
+      overview: this.buildOverview(intelligenceReport, events),
       performanceScore: this.buildPerformanceScore(intelligenceReport, historicalContext),
       stationHealth: this.buildStationHealth(kitchen?.stationMetrics ?? [], events, confidence, replayLinks),
       queueAnalysis: this.buildQueueAnalysis(kitchen),
@@ -95,16 +95,22 @@ export class KitchenReportBuilder {
     return 'critical'
   }
 
-  private buildOverview(report: StructuredIntelligenceReport): KitchenOverview {
+  private buildOverview(report: StructuredIntelligenceReport, events: OperationalEvent[]): KitchenOverview {
     const summary = report.serviceSummary
     const delayedOrders = (report.problems ?? [])
       .filter((p) => p.category === 'delay')
       .reduce((n, p) => n + (p.impact?.affectedOrders ?? 1), 0)
     const score = report.overallScore?.overall ?? 0
 
+    // Fall back to the event-derived per-dish mean when the summary omits the
+    // prep aggregate — 0 would understate measured real data.
+    const dishTimes = Array.from(this.aggregatePrepByDish(events).values()).flatMap((d) => d.times)
+    const prepAvg = summary.averagePrepTimeSeconds
+      ?? (dishTimes.length ? Math.round(this.mean(dishTimes)) : 0)
+
     return {
       operationalScore: score,
-      preparationAverage: summary.averagePrepTimeSeconds ?? 0,
+      preparationAverage: prepAvg,
       completionAverage: summary.averageServiceTimeSeconds ?? 0,
       ordersProcessed: summary.totalOrders,
       ordersDelayed: delayedOrders,
