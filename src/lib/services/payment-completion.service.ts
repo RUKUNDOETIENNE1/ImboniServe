@@ -19,8 +19,9 @@ import { NotificationService } from './notification.service'
 import { AuditLogService } from './audit-log.service'
 import { logBillingEvent } from './billing-ledger.service'
 import { KitchenDispatchService } from './kitchen-dispatch.service'
+import { TicketEventService } from './ticket-event.service'
 import { broadcast } from '@/lib/realtime'
-import { BillingEventType, PaymentTransactionStatus } from '@prisma/client'
+import { BillingEventType, PaymentTransactionStatus, TicketEventType } from '@prisma/client'
 import { SettlementIntelligenceService } from '@/lib/settlement'
 
 const log = logger.child({ service: 'payment-completion' })
@@ -172,6 +173,27 @@ export class PaymentCompletionService {
           } catch (e: any) {
             if (e?.code !== 'P2002') throw e
           }
+        }
+
+        // Canonical terminal event: the moment payment completes, the order
+        // reaches its completed terminal state. Written inside the atomic tx
+        // so the ledger transition is exactly-once (the updateMany guard
+        // above returns null on replay, so this only runs on the real
+        // transition). ORDER_COMPLETED is what the intelligence spine's
+        // completion/cancellation detectors consume — without it,
+        // completedOrders is permanently 0 in production.
+        try {
+          await TicketEventService.recordEventTx(tx as any, {
+            saleId,
+            eventType: 'ORDER_COMPLETED' as TicketEventType,
+            newState: 'COMPLETED',
+            idempotencyKey: `order-completed:${saleId}`,
+          })
+        } catch (eventError) {
+          log.warn('ORDER_COMPLETED TicketEvent write failed (non-fatal)', {
+            error: String(eventError),
+            saleId,
+          })
         }
 
         return saleRow

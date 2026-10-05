@@ -102,6 +102,10 @@ const mockPrisma = {
   billingEvent: {
     create: jest.fn(),
   },
+  ticketEvent: {
+    create: jest.fn(),
+    findFirst: jest.fn(),
+  },
   $transaction: jest.fn((fn) => fn(mockPrisma)),
 }
 
@@ -258,6 +262,48 @@ describe('GPV-D010: Financial Truth Chain Regression Tests', () => {
       const ledgerCall = mockPrisma.financialLedgerEntry.create.mock.calls[0][0]
       expect(ledgerCall.data.domain).not.toBe('PLATFORM')
       expect(ledgerCall.data.domain).toBe('SALES')
+    })
+
+    it('should write an ORDER_COMPLETED TicketEvent in the atomic transaction', async () => {
+      // The intelligence spine consumes ORDER_COMPLETED for completion-rate —
+      // before this fix no real pathway wrote it, so completedOrders was
+      // permanently 0 in production. Regression: it must be emitted inside
+      // the atomic tx with a deterministic idempotency key.
+      const { PaymentCompletionService } = require('@/lib/services/payment-completion.service')
+
+      mockPrisma.sale.updateMany.mockResolvedValue({ count: 1 })
+      mockPrisma.sale.findUnique
+        .mockResolvedValueOnce(mockSale)
+        .mockResolvedValueOnce(mockSale)
+      mockPrisma.paymentTransaction.updateMany.mockResolvedValue({ count: 1 })
+      mockPrisma.paymentTransaction.findUnique.mockResolvedValue(mockPaymentTxn)
+      mockPrisma.financialLedgerEntry.create.mockResolvedValue({})
+      mockPrisma.ticketEvent.create.mockResolvedValue({})
+      mockPrisma.orderToken.findFirst.mockResolvedValue(null)
+
+      await PaymentCompletionService.onPaymentSuccess('pt-d010-1', 'sale-d010-1')
+
+      expect(mockPrisma.ticketEvent.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            saleId: 'sale-d010-1',
+            eventType: 'ORDER_COMPLETED',
+            newState: 'COMPLETED',
+            idempotencyKey: 'order-completed:sale-d010-1',
+          }),
+        })
+      )
+    })
+
+    it('should NOT write ORDER_COMPLETED on idempotent replay (guard exits early)', async () => {
+      const { PaymentCompletionService } = require('@/lib/services/payment-completion.service')
+
+      // Sale already COMPLETED — the updateMany guard returns count 0
+      mockPrisma.sale.updateMany.mockResolvedValue({ count: 0 })
+
+      await PaymentCompletionService.onPaymentSuccess('pt-d010-1', 'sale-d010-1')
+
+      expect(mockPrisma.ticketEvent.create).not.toHaveBeenCalled()
     })
   })
 

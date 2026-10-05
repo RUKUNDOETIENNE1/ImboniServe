@@ -142,10 +142,15 @@ export class AICopilotService {
     diagnostics.evidenceItemsFound = evidence.length
     diagnostics.totalTime = Date.now() - totalStart
 
+    // Confidence must reflect the underlying report's real confidence, not a
+    // hardcoded constant. When there is no report, there is no basis for
+    // confidence — report 0 rather than fabricating assurance.
+    const reportConfidence = intelligenceReports?.[0]?.confidence?.overall
+
     return {
       success: true,
       answer,
-      confidence: 0.85,
+      confidence: typeof reportConfidence === 'number' ? reportConfidence : 0,
       evidence,
       historicalContext,
       replayLinks,
@@ -241,7 +246,34 @@ export class AICopilotService {
   }
 
   private generateAnswer(query: PlatformQuery, reports: any[], historical: any): string {
-    return `Based on platform intelligence, here's what I found regarding your question about ${query.intent.category}.`
+    // Honest empty state: never claim findings when no report was generated.
+    if (!reports || reports.length === 0) {
+      return "I don't have enough operational data for that period to answer. Once orders and kitchen activity are recorded, I can report on completion rates, delays, and issues."
+    }
+    const report = reports[0]
+    const s = report.serviceSummary
+    const parts: string[] = []
+    if (s && typeof s.totalOrders === 'number') {
+      parts.push(
+        `Today so far: ${s.totalOrders} orders, ${s.completedOrders} completed, ${s.cancelledOrders} cancelled (completion rate ${(s.completionRate ?? 0).toFixed(1)}%).`
+      )
+    }
+    const problems = (report.problems || []).map((p: any) => p.description || p.title).filter(Boolean)
+    if (problems.length > 0) {
+      parts.push(`Issues detected: ${problems.join('; ')}.`)
+    }
+    const highlights = (report.highlights || []).map((h: any) => h.description || h.title).filter(Boolean)
+    if (highlights.length > 0) {
+      parts.push(`Highlights: ${highlights.join('; ')}.`)
+    }
+    const recs = (report.recommendations || []).map((r: any) => r.title || r.description).filter(Boolean)
+    if (recs.length > 0) {
+      parts.push(`Recommendation: ${recs[0]}.`)
+    }
+    if (parts.length === 0) {
+      return 'The period has operational data but no reportable findings yet.'
+    }
+    return parts.join(' ')
   }
 
   private extractEvidence(reports: any[], historical: any): any[] {

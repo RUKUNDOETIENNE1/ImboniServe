@@ -1,5 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { prisma } from '@/lib/prisma'
+import { completedRevenueWhere } from '@/lib/revenue/completed-revenue'
 import { resolveBusinessContext } from '@/lib/api/business-context'
 import { requiresActiveSubscription } from '@/lib/middleware/withFeatureCheck'
 
@@ -34,7 +35,7 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
       prisma.table.count({ where: { businessId } }),
       prisma.user.count({ where: { businessId } }),
       prisma.station.count({ where: { businessId, isActive: true } }),
-      prisma.sale.findFirst({ where: { businessId, paymentStatus: 'COMPLETED' }, orderBy: { createdAt: 'asc' }, select: { id: true, createdAt: true } }),
+      prisma.sale.findFirst({ where: { businessId, ...completedRevenueWhere() }, orderBy: { createdAt: 'asc' }, select: { id: true, createdAt: true } }),
       prisma.business.findUnique({ where: { id: businessId }, select: { taxMode: true, taxRate: true, currency: true, splitPaymentConvenienceFeeEnabled: true, enableQRInVenue: true } }),
     ])
 

@@ -216,8 +216,8 @@ describe('OEC-001F Business Operations Excellence Remediation', () => {
   describe('Operational Integrity — Z-Report / Daily Closing', () => {
     const closeDayApi = readFile(path.join(apiDir, 'reports', 'close-day.ts'))
 
-    it('should filter by paymentStatus COMPLETED (excludes refunds)', () => {
-      expect(closeDayApi).toContain("paymentStatus: 'COMPLETED'")
+    it('should use the canonical completed-revenue predicate (COMPLETED + PAID)', () => {
+      expect(closeDayApi).toContain('completedRevenueWhere()')
     })
 
     it('should calculate payment method breakdown', () => {

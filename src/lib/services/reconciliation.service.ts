@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma'
 import { logger } from '@/lib/logger'
+import { PaymentCompletionService } from './payment-completion.service'
 
 const log = logger.child({ service: 'reconciliation' })
 
@@ -122,14 +123,15 @@ export class ReconciliationService {
             orderNumber,
           })
 
-          // Auto-fix: Update order to COMPLETED
-          await prisma.sale.update({
-            where: { id: sale.id },
-            data: {
-              paymentStatus: 'COMPLETED',
-              isPaid: true,
-            },
-          })
+          // Auto-fix: route through the canonical PaymentCompletionService so
+          // the status flip, PaymentTransaction SUCCESS, FinancialLedgerEntry
+          // and ORDER_COMPLETED TicketEvent all happen atomically. Writing the
+          // fields directly would create revenue with no ledger record.
+          await PaymentCompletionService.onPaymentSuccess(
+            payment.id,
+            sale.id,
+            { source: 'reconciliation-autofix' }
+          )
 
           await prisma.reconciliationLog.create({
             data: {

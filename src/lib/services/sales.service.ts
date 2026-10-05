@@ -5,6 +5,7 @@ import type { PaymentMethod } from '@/lib/pricing/fee-config'
 import { PaymentCompletionService } from './payment-completion.service'
 import { FinancialTruthService, CostSource } from './financial-truth.service'
 import { GuestRecognitionService } from './guest-recognition.service'
+import { TicketEventService } from './ticket-event.service'
 import { getBusinessDayBoundary } from '@/lib/utils/timezone'
 
 export class SalesService {
@@ -290,7 +291,20 @@ export class SalesService {
         },
       },
     })
-    
+
+    // Canonical terminal event for the intelligence spine: an order that is
+    // cancelled must land in the TicketEvent ledger as ORDER_CANCELED —
+    // without it the cancellation-rate detector sees zero signal.
+    // Fire-and-forget (matches the existing non-blocking emit pattern);
+    // deterministic idempotencyKey makes a double-cancel safe.
+    TicketEventService.recordEvent({
+      saleId: id,
+      eventType: 'ORDER_CANCELED',
+      newState: 'CANCELLED',
+      metadata: { reason: input.reason, orderNumber: cancelledSale.orderNumber },
+      idempotencyKey: `order-canceled:${id}`,
+    }).catch((err) => console.error('[TicketEvent] cancel record failed:', err))
+
     return cancelledSale
   }
 

@@ -17,6 +17,7 @@
 import { prisma } from '@/lib/prisma'
 import { Prisma, PrismaClient } from '@prisma/client'
 import { getBusinessDayBoundary } from '@/lib/utils/timezone'
+import { completedRevenueWhere } from '@/lib/revenue/completed-revenue'
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
@@ -180,7 +181,9 @@ export class FinancialTruthService {
     startDate: Date,
     endDate: Date
   ): Promise<PeriodCostResult> {
-    // Get all completed sales in the period
+    // Get all completed sales in the period (canonical completed-revenue
+    // predicate — COMPLETED via PaymentCompletionService + PAID via
+    // tap-and-leave, so the two surfaces stay consistent)
     const sales = await prisma.sale.findMany({
       where: {
         businessId,
@@ -188,7 +191,7 @@ export class FinancialTruthService {
           gte: startDate,
           lte: endDate,
         },
-        paymentStatus: 'COMPLETED',
+        ...completedRevenueWhere(),
       },
       include: {
         items: {
@@ -451,7 +454,7 @@ export class FinancialTruthService {
             gte: startDate,
             lte: endDate,
           },
-          paymentStatus: 'COMPLETED',
+          ...completedRevenueWhere(),
         },
         inventoryConsumption: {
           none: {},
