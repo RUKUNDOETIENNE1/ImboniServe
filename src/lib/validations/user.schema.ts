@@ -32,6 +32,10 @@ export const signupSchema = z.object({
   businessType: z.enum(['RESTAURANT', 'HOTEL', 'CAFE', 'BAR', 'SUPPLIER']).default('RESTAURANT'),
   latitude: z.number().nullable().optional(),
   longitude: z.number().nullable().optional(),
+  // Referral/attribution code entered on the signup form. Without this field
+  // zod strips it and the candidate list below always reads undefined —
+  // silently dropping form-based referral attribution.
+  referralCode: z.string().max(100).optional(),
 })
 
 export type CreateUserInput = z.infer<typeof createUserSchema>
