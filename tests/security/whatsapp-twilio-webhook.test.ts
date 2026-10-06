@@ -20,6 +20,7 @@ jest.mock('@/lib/prisma', () => ({
     whatsAppMessage: { findFirst: jest.fn(), create: jest.fn() },
     user: { findFirst: jest.fn() },
     table: { findFirst: jest.fn() },
+    business: { findUnique: jest.fn() },
     menuItem: { findFirst: jest.fn(), findMany: jest.fn(), findUnique: jest.fn() },
     sale: { create: jest.fn(), findUnique: jest.fn() },
   },
@@ -104,6 +105,16 @@ describe('Twilio WhatsApp webhook — fail closed', () => {
     prisma.user.findFirst.mockResolvedValue({ id: 'u1', businessId: 'b1', business: { id: 'b1' } })
     prisma.table.findFirst.mockResolvedValue({ id: 't1', number: 'T1' })
     prisma.menuItem.findFirst.mockResolvedValue({ id: 'm1', name: 'Tea & Biscuits', priceCents: 500 })
+    // G2-C: canonical Order Engine resolves items via findMany + Business config
+    prisma.menuItem.findMany.mockImplementation(({ where }: any) =>
+      Promise.resolve(
+        [{ id: 'm1', name: 'Tea & Biscuits', priceCents: 500 }]
+          .filter(mi => (where?.id?.in ?? []).includes(mi.id))
+      )
+    )
+    prisma.business.findUnique.mockResolvedValue({
+      ownerId: 'u1', taxMode: 'INCLUSIVE', taxRate: 18, currency: 'RWF',
+    })
     prisma.sale.create.mockResolvedValue({
       id: 's1', businessId: 'b1', orderNumber: 'ORD-1', orderSource: 'WHATSAPP',
       tableId: 't1', totalAmountCents: 500,

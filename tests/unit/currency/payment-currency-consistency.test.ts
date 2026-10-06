@@ -101,8 +101,11 @@ describe('InTouch Initiate: Payment Currency Consistency', () => {
     // J2 P1-1: orderAmountCents is the pre-fee order total (compared to
     // Sale.totalAmountCents at webhook completion); paymentAmountCents is the
     // fee-inclusive charge the customer actually pays.
+    // G2-C: the Digital Payment Convenience Fee follows FEE_CONFIG
+    // (5%, min RWF 100 / max RWF 3,500) — on a 100 RWF order the min
+    // cap applies: fee 100 → charge 200 RWF = 20000 cents.
     expect(created.orderAmountCents).toBe(10000)
-    expect(created.paymentAmountCents).toBe(10500)
+    expect(created.paymentAmountCents).toBe(20000)
     expect(created.settlementCurrency).toBe('RWF')
     expect(created.exchangeRateValue).toBeUndefined()
   })
@@ -161,10 +164,11 @@ describe('InTouch Initiate: Payment Currency Consistency', () => {
 
     const created = mockCreate.mock.calls[0][0].data
     // amount=500 RWF → orderAmountCents=50000 (pre-fee order total, matches
-    // Sale.totalAmountCents); fee=5%*500=25 → payment charge 52500.
+    // Sale.totalAmountCents); Digital Payment Convenience Fee follows
+    // FEE_CONFIG (5%, min RWF 100): 5%*500=25 → min 100 → charge 60000.
     expect(created.orderAmountCents).toBe(50000)
-    expect(created.paymentAmountCents).toBe(52500)
-    expect(created.amountCents).toBe(52500)
+    expect(created.paymentAmountCents).toBe(60000)
+    expect(created.amountCents).toBe(60000)
     expect(created.currency).toBe('RWF')
   })
 })
