@@ -1,5 +1,12 @@
 # Financial Policy Decision Pack — G2-B.1
 
+> **STATUS UPDATE — superseded for locked items.** The product owner has locked
+> PD-01, PD-02, PD-04, PD-05, and the commission-clawback boundary.
+> **Authoritative document: `FINANCIAL-POLICY-DECISIONS-LOCKED.md`.**
+> This pack remains as the evidence trail; where it and the locked document
+> differ, the locked document wins. Still-open items: PD-03 (labeling),
+> decision-queue PD-06 (deposit balance UX), PD-07, PD-08.
+
 **For:** Product owner decision
 **Prepared from:** `CANONICAL-FINANCIAL-MODEL.md`, `FINANCIAL-POLICY-DECISION-QUEUE.md`,
 `G2-B-FINANCIAL-RECONCILIATION-REPORT.md`, plus cited code and prior decision docs.
@@ -47,7 +54,7 @@ G3 additionally needs PD-01 + PD-02 + PD-06. G2-D needs PD-04 + PD-05.
 
 ---
 
-### PD-01 — Customer-facing digital payment fee: where is it applied?
+### PD-01 — Customer-facing digital payment fee: where is it applied? 🔒 LOCKED: Option B — see FINANCIAL-POLICY-DECISIONS-LOCKED.md
 
 **1. Decision ID:** PD-01
 
@@ -151,7 +158,7 @@ output contract).
 
 ---
 
-### PD-02 — VAT inclusivity of customer-facing prices
+### PD-02 — VAT inclusivity of customer-facing prices 🔒 LOCKED: Option C (configurable; RW = RWF / VAT 18% / INCLUSIVE) — see FINANCIAL-POLICY-DECISIONS-LOCKED.md
 
 **1. Decision ID:** PD-02
 
@@ -221,7 +228,7 @@ Engine tax stage.
 
 ---
 
-### PD-04 — Refund representation in financial history
+### PD-04 — Refund representation in financial history 🔒 LOCKED: Option B (append-only reversal) — see FINANCIAL-POLICY-DECISIONS-LOCKED.md
 
 **1. Decision ID:** PD-04
 
@@ -312,7 +319,7 @@ commission clawback (G2-D).
 
 ---
 
-### PD-05 — Partner commission base and rate source
+### PD-05 — Partner commission base and rate source 🔒 LOCKED: Option A (ex-VAT; PartnershipAgreement canonical) — see FINANCIAL-POLICY-DECISIONS-LOCKED.md
 
 **1. Decision ID:** PD-05
 

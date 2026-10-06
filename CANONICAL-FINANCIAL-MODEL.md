@@ -1,5 +1,12 @@
 # Canonical Financial Model — ImboniServe (Hospitality)
 
+> **STATUS UPDATE:** The owner has locked the open policy decisions this
+> document deferred (PD-01 fee = rail-only; PD-02 = configurable tax/currency
+> with Rwanda defaults RWF/VAT 18%/INCLUSIVE; PD-04 = append-only reversal;
+> PD-05 = ex-VAT commission on `PartnershipAgreement`). Where this document
+> describes a decision as pending, **`FINANCIAL-POLICY-DECISIONS-LOCKED.md` is
+> authoritative** — the locked values match this document's recommendations.
+
 **Status:** Authoritative for G2-B and downstream gates (G2-C Order Engine, G2-D
 subscriptions/commission, G3 InTouch checkout).
 **Established:** from repository evidence + product decisions (InTouch-only launch;
