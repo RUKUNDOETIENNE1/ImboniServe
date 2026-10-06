@@ -5,6 +5,7 @@
 
 import { prisma } from '@/lib/prisma';
 import { getPlatformFee, FeeType } from './platform-fee.service';
+import { completedRevenueWhere } from '@/lib/revenue/completed-revenue';
 
 const PLATFORM_COMMISSION_PERCENT = 5.0; // Fallback default
 
@@ -48,6 +49,10 @@ export async function getBusinessPayoutSummary(
     where: {
       businessId,
       isPaid: true,
+      // Canonical revenue rule: only payment-completed sales pay out.
+      // Excludes REFUNDED sales (refund sets paymentStatus=REFUNDED while
+      // legacy rows may still carry isPaid=true).
+      ...completedRevenueWhere(),
       createdAt: {
         gte: startDate,
         lte: endDate

@@ -1,6 +1,7 @@
 import { prisma } from '../prisma'
 import { generateInsightFromKPIs, estimateCostCents } from '../ai/openai-insight.service'
 import { getBusinessDayBoundary, getLocalDateString } from '@/lib/utils/timezone'
+import { completedRevenueWhere } from '@/lib/revenue/completed-revenue'
 
 export type PeriodType = 'WEEKLY' | 'MONTHLY'
 
@@ -44,7 +45,7 @@ export async function computeKPIs(businessId: string, period: PeriodType) {
 
   const [sales, txs, customersInPeriod, customersBefore, subscription] = await Promise.all([
     prisma.sale.findMany({
-      where: { businessId, isPaid: true, createdAt: { gte: start, lt: end } }, // Sale.isPaid boolean field
+      where: { businessId, isPaid: true, ...completedRevenueWhere(), createdAt: { gte: start, lt: end } }, // Sale.isPaid boolean field
       select: { totalAmountCents: true, paymentMethod: true, createdAt: true }
     }),
     prisma.paymentTransaction.findMany({
@@ -98,7 +99,7 @@ export async function computeKPIs(businessId: string, period: PeriodType) {
   const priorStart = period === 'WEEKLY' ? addDays(start, -7) : new Date(start.getFullYear(), start.getMonth() - 1, 1)
   const priorEnd = start
   const priorSales = await prisma.sale.findMany({
-    where: { businessId, isPaid: true, createdAt: { gte: priorStart, lt: priorEnd } },
+    where: { businessId, isPaid: true, ...completedRevenueWhere(), createdAt: { gte: priorStart, lt: priorEnd } },
     select: { totalAmountCents: true }
   })
   const priorTotal = priorSales.reduce((s, x) => s + x.totalAmountCents, 0)

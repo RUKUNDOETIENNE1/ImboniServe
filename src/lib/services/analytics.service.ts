@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma'
+import { completedRevenueWhere } from '@/lib/revenue/completed-revenue'
 
 export class AnalyticsService {
   static async getDashboardStats(businessId: string, days = 30, timezone: string = 'Africa/Kigali') {
@@ -6,7 +7,7 @@ export class AnalyticsService {
 
     const [totalSales, salesByDay, topItems, salesBySource, revenueByPayment] = await Promise.all([
       prisma.sale.aggregate({
-        where: { businessId, createdAt: { gte: since }, isPaid: true }, // Sale.isPaid boolean field
+        where: { businessId, createdAt: { gte: since }, isPaid: true, ...completedRevenueWhere() }, // Sale.isPaid boolean field
         _sum: { totalAmountCents: true },
         _count: { id: true },
         _avg: { totalAmountCents: true },
@@ -43,14 +44,14 @@ export class AnalyticsService {
 
       prisma.sale.groupBy({
         by: ['orderSource'],
-        where: { businessId, createdAt: { gte: since }, isPaid: true },
+        where: { businessId, createdAt: { gte: since }, isPaid: true, ...completedRevenueWhere() },
         _count: { id: true },
         _sum: { totalAmountCents: true },
       }),
 
       prisma.sale.groupBy({
         by: ['paymentMethod'],
-        where: { businessId, createdAt: { gte: since }, isPaid: true },
+        where: { businessId, createdAt: { gte: since }, isPaid: true, ...completedRevenueWhere() },
         _count: { id: true },
         _sum: { totalAmountCents: true },
       }),

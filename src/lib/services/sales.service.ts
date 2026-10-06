@@ -7,6 +7,7 @@ import { FinancialTruthService, CostSource } from './financial-truth.service'
 import { GuestRecognitionService } from './guest-recognition.service'
 import { TicketEventService } from './ticket-event.service'
 import { getBusinessDayBoundary } from '@/lib/utils/timezone'
+import { isCompletedRevenueSale } from '@/lib/revenue/completed-revenue'
 
 export class SalesService {
   static async createSale(userId: string, input: CreateSaleInput) {
@@ -365,7 +366,12 @@ export class SalesService {
       },
     })
 
-    const totalRevenue = sales.reduce((sum: number, sale: any) => sum + (sale.totalAmountCents as number), 0)
+    // Canonical revenue: only payment-completed sales count as revenue.
+    // PENDING/INITIATED/FAILED/EXPIRED/CANCELLED/REFUNDED never contribute.
+    // (isCompletedRevenueSale mirrors completedRevenueWhere() — see
+    // src/lib/revenue/completed-revenue.ts.)
+    const completedSales = sales.filter(isCompletedRevenueSale)
+    const totalRevenue = completedSales.reduce((sum: number, sale: any) => sum + (sale.totalAmountCents as number), 0)
 
     // Get actual + estimated cost from FinancialTruthService
     const costData = await FinancialTruthService.getCombinedPeriodCost(
@@ -377,8 +383,10 @@ export class SalesService {
     const totalCost = costData.totalCostCents
 
     return {
+      // `sales` remains the full order log for the day (all statuses); the
+      // revenue-facing count/total below count completed revenue only.
       sales,
-      count: sales.length,
+      count: completedSales.length,
       totalRevenue,
       totalCost,
       profit: totalRevenue - totalCost,

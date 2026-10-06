@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma'
+import { completedRevenueWhere } from '@/lib/revenue/completed-revenue'
 
 export class AdminService {
   static async getPlatformOverview() {
@@ -21,7 +22,8 @@ export class AdminService {
         totalAmountCents: true
       },
       where: {
-        isPaid: true
+        isPaid: true,
+        ...completedRevenueWhere(),
       }
     })
 

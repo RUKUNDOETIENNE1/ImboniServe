@@ -25,6 +25,9 @@ export class ReportService {
       by: ['paymentMethod'],
       where: {
         businessId: businessId,
+        // Canonical revenue rule: only payment-completed sales contribute to
+        // the revenue breakdown by payment method.
+        ...completedRevenueWhere(),
         createdAt: {
           gte: dayStart,
           lte: dayEnd,

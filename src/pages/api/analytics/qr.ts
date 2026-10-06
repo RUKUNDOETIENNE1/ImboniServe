@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth/next'
 import { authOptions } from '@/pages/api/auth/[...nextauth]'
 import { prisma } from '@/lib/prisma'
 import { requiresFeature } from '@/lib/middleware/withFeatureCheck'
+import { isCompletedRevenueSale } from '@/lib/revenue/completed-revenue'
 
 async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET') {
@@ -59,7 +60,7 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
     // Calculate metrics
     const totalScans = sales.length // Approximation: each sale = 1 QR scan
     const uniqueVisitors = new Set(sales.map(s => s.customerId).filter(Boolean)).size
-    const completedSales = sales.filter(s => s.status === 'COMPLETED' || s.status === 'PAID')
+    const completedSales = sales.filter(isCompletedRevenueSale)
     const conversionRate = totalScans > 0 ? (completedSales.length / totalScans) * 100 : 0
     const totalRevenue = completedSales.reduce((sum, s) => sum + (s.totalAmountCents || 0), 0) / 100
     const avgOrderValue = completedSales.length > 0 ? totalRevenue / completedSales.length : 0
@@ -72,7 +73,7 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
       const key = sale.table.id
       const existing = tableStats.get(key) || { scans: 0, orders: 0, revenue: 0, tableNumber: sale.table.number }
       existing.scans++
-      if (sale.status === 'COMPLETED' || sale.status === 'PAID') {
+      if (isCompletedRevenueSale(sale)) {
         existing.orders++
         existing.revenue += (sale.totalAmountCents || 0) / 100
       }

@@ -108,7 +108,10 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       if (depositSucceeded && tx.sale?.id) {
         await trx.sale.update({
           where: { id: tx.sale.id },
-          data: { paymentStatus: 'REFUNDED' as any },
+          // A refunded sale is not paid: clear isPaid alongside the
+          // paymentStatus reversal so isPaid-based payout aggregates can no
+          // longer count it.
+          data: { paymentStatus: 'REFUNDED' as any, isPaid: false },
         })
       }
     })

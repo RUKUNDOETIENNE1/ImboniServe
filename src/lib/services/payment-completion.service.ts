@@ -48,6 +48,37 @@ export class PaymentCompletionService {
       source: options?.source,
     })
 
+    // 0. Underpayment guard: a linked payment transaction may only complete a
+    // Sale when its order-side coverage reaches the full sale total
+    // (orderAmountCents = pre-fee order amount on provider-initiated payments,
+    // otherwise amountCents). This is the same coverage rule the InTouch
+    // webhook enforces — applied here so every provider path shares it.
+    // Staff attestation sources are exempt: a deposit transaction does not
+    // cover the full total, but staff confirm the balance was collected
+    // outside the linked transaction (e.g. deposit + cash balance).
+    const STAFF_ATTESTED_SOURCES = new Set(['manual-confirmation', 'sale-update', 'cash-sale'])
+    if (paymentTransactionId && !STAFF_ATTESTED_SOURCES.has(options?.source || '')) {
+      const [linkedTxn, saleRow] = await Promise.all([
+        prisma.paymentTransaction.findUnique({
+          where: { id: paymentTransactionId },
+          select: { amountCents: true, orderAmountCents: true },
+        }),
+        prisma.sale.findUnique({
+          where: { id: saleId },
+          select: { totalAmountCents: true },
+        }),
+      ])
+      if (linkedTxn && saleRow) {
+        const coveredCents = linkedTxn.orderAmountCents ?? linkedTxn.amountCents
+        if (coveredCents < saleRow.totalAmountCents) {
+          throw new Error(
+            `UNDERPAID: transaction ${paymentTransactionId} covers ${coveredCents} cents ` +
+              `but sale ${saleId} totals ${saleRow.totalAmountCents} cents — refusing to complete an underpaid sale`
+          )
+        }
+      }
+    }
+
     // 1. Atomic core: Sale → COMPLETED + PaymentTransaction → SUCCESS + Ledger entry
     // These three operations MUST be atomic. If the ledger entry fails, the sale
     // must NOT be marked COMPLETED — otherwise we have revenue without a ledger
@@ -403,20 +434,26 @@ export class PaymentCompletionService {
     }
 
     // 9. Mark order token as used (if applicable)
+    // The token is bound to the sale via sale.orderTokenJti — consume only
+    // that token. The previous implementation consumed the latest unused
+    // token for the whole business, which could burn a different table's
+    // live QR session on an unrelated payment.
     try {
-      const orderToken = await prisma.orderToken.findFirst({
-        where: {
-          branchId: sale.businessId,
-          used: false,
-        },
-        orderBy: { createdAt: 'desc' },
-      })
-
-      if (orderToken) {
-        await prisma.orderToken.update({
-          where: { id: orderToken.id },
-          data: { used: true, usedAt: new Date() },
+      if (sale.orderTokenJti) {
+        const orderToken = await prisma.orderToken.findFirst({
+          where: {
+            jti: sale.orderTokenJti,
+            branchId: sale.businessId,
+            used: false,
+          },
         })
+
+        if (orderToken) {
+          await prisma.orderToken.update({
+            where: { id: orderToken.id },
+            data: { used: true, usedAt: new Date() },
+          })
+        }
       }
     } catch (error) {
       log.error('Failed to mark order token', { error: String(error), saleId })
