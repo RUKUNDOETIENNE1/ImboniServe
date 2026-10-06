@@ -32,10 +32,34 @@ confirmation; none block the decisions below.
 
 ## PD-01 — Digital payment convenience fee → RAIL-ONLY
 
-**Decision:** The 5% digital-payment convenience fee is a customer-facing,
-platform-policy fee associated with **choosing a digital payment rail**. It is
-applied at the payment rail — **never** embedded in the canonical
-basket/`Sale` total.
+**Decision:** The **DIGITAL PAYMENT CONVENIENCE FEE** (5%) is a customer-facing,
+platform-policy fee associated with an **actual supported digital payment rail
+being used**. It is applied at the payment rail — **never** embedded in the
+canonical basket/`Sale` total.
+
+> **Owner clarification (G2-C kickoff, incorporated):**
+> - The fee is named **Digital Payment Convenience Fee** — never "gateway fee."
+> - It applies **only when an actual supported digital rail is used**:
+>   - Cash → no fee.
+>   - Staff/manual payment confirmation → **no fee** merely because a
+>     "digital" method was selected.
+>   - Actual InTouch digital transaction → 5% (QR→InTouch, WhatsApp→InTouch,
+>     future customer-WhatsApp→InTouch).
+>   - Failed/non-settled digital transaction → no final fee.
+> - InTouch's own processing fee (~3%) is the **provider's cost** — it must
+>   come from provider/reconciliation data, not be hardcoded as an
+>   ImboniServe pricing rule, and is never added to the order.
+>
+> **Canonical financial chain:**
+> ```
+> ORDER AMOUNT
+> + DIGITAL PAYMENT CONVENIENCE FEE
+> = CUSTOMER PAYMENT AMOUNT
+>
+> CUSTOMER PAYMENT AMOUNT
+> − INTOUCH PROVIDER PROCESSING FEE
+> = NET SETTLEMENT
+> ```
 
 ### Rationale / evidence
 
@@ -57,11 +81,14 @@ basket/`Sale` total.
   basket/subtotal · tax · order-priced fees (if any) · payment-rail
   convenience fee · actual payment-provider processing cost.
 - The 5% convenience fee ≠ InTouch's ~3% processing cost. Provider cost is
-  internal economics (`gatewayFeeEstimatedCents`/`platformFeeCents` on the
-  transaction), never a customer-facing basket component.
+  settlement/reconciliation data, never a customer-facing basket component.
 - No double charging: the fee appears exactly once, on the transaction.
-- Cash remains fee-free automatically (the fee lives on the rail, not the
-  basket).
+- Cash and staff-attested/manual confirmations remain fee-free (the fee is
+  triggered by an actual digital rail transaction, not by a declared
+  payment-method label).
+- Existing estimate fields (`gatewayFeeEstimatedCents`) may persist provider
+  estimates, but the authoritative provider fee comes from
+  provider/reconciliation data.
 
 ### Intentionally NOT decided here
 
