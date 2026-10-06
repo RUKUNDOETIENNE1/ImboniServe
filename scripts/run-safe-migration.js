@@ -1,3 +1,4 @@
+require('./safety/require-confirmed-db.js') // G2-A db-safety-guard: fail closed on non-disposable DB target
 /*
   Autopilot DB Migration Runner (Windows-friendly)
   - Reads DATABASE_URL (or DIRECT_URL) from .env

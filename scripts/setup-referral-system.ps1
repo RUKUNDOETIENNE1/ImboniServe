@@ -48,6 +48,12 @@ if ($confirm -ne "y") {
     exit 0
 }
 
+node scripts\safety\db-guard.js --require-confirmed
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "  x db-guard refused — run 'node scripts\safety\db-guard.js --which' and set IMBONI_DB_CONFIRM (+ IMBONI_ALLOW_PRODUCTION_DB=YES for production) to proceed deliberately." -ForegroundColor Red
+    exit 1
+}
+
 npx prisma db push
 if ($LASTEXITCODE -ne 0) {
     Write-Host "  ✗ Database push failed!" -ForegroundColor Red

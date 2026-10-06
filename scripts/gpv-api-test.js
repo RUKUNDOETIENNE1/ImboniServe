@@ -1,3 +1,4 @@
+require('./safety/require-safe-db.js') // G2-A db-safety-guard: fail closed on non-disposable DB target
 // GPV API Test Helper - Node.js version
 // Does full MFA flow then calls target API
 const http = require('http');

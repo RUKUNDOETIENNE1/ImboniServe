@@ -1,3 +1,4 @@
+require('./safety/require-safe-db.js') // G2-A db-safety-guard: fail closed on non-disposable DB target
 // GPV-001 Phase 9: Reservation Verification
 // Tests: create, list, status transitions, table linkage, customer auto-creation, close-day link
 const http = require('http');

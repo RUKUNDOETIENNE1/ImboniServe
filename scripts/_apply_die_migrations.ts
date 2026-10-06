@@ -1,3 +1,4 @@
+import './safety/require-confirmed-db' // G2-A db-safety-guard: fail closed on non-disposable DB target
 /**
  * Apply DIE migrations (PR01 + PR02) via PrismaClient
  * (bypasses the Rust binary engine used by `prisma migrate deploy`)

@@ -1,3 +1,4 @@
+require('./safety/require-confirmed-db.js') // G2-A db-safety-guard: fail closed on non-disposable DB target
 // GPV-D010: Data Migration for Pre-Existing Paid Orders (plain JS version)
 const { PrismaClient, BillingEventType, LedgerDomain } = require('@prisma/client');
 const p = new PrismaClient();

@@ -13,7 +13,8 @@ import 'dotenv/config'
 
 const DB = process.env.DATABASE_URL || ''
 if (!DB.match(/127\.0\.0\.1:\d+\/imboni_rehearsal/)) {
-  console.error('REFUSING: DATABASE_URL is not the disposable rehearsal DB:', DB)
+  // Redacted — never print the connection string (may contain a password).
+  console.error('REFUSING: DATABASE_URL is not the disposable rehearsal DB (127.0.0.1:*/imboni_rehearsal); value redacted')
   process.exit(1)
 }
 

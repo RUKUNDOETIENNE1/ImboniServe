@@ -39,6 +39,13 @@ if %errorlevel% neq 0 (
   exit /b %errorlevel%
 )
 echo.
+echo [db-guard] Verifying disposable database target...
+call node scripts\safety\db-guard.js --require-safe
+if %errorlevel% neq 0 (
+  echo ERROR: db-guard refused — refusing to run migrations against a non-disposable database.
+  exit /b %errorlevel%
+)
+echo.
 echo [4/5] Applying database migrations...
 call npx prisma migrate dev --name supplier_marketplace
 if %errorlevel% neq 0 (

@@ -7,6 +7,13 @@ if (process.env.NODE_ENV !== 'test' && !process.env.SKIP_ENV_VALIDATION) {
     console.error(error.message)
     process.exit(1)
   }
+  // G2-A: warn (redacted, non-blocking) when the dev/build database target is
+  // not a recognised disposable local database. Silence: IMBONI_ALLOW_REMOTE_DEV=1
+  try {
+    require('./scripts/safety/db-guard.js').warnIfRemoteDbTarget()
+  } catch {
+    /* guard must never break startup */
+  }
 }
 
 // Development security headers (relaxed for HMR and debugging)

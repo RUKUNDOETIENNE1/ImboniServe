@@ -1,3 +1,4 @@
+import './safety/require-safe-db' // G2-A db-safety-guard: fail closed on non-disposable DB target
 /**
  * Seed Script: Initialize Platform Fee Configurations
  * Run this once to populate the PlatformFeeConfig table with default values

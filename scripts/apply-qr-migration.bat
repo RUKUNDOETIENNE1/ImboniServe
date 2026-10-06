@@ -38,6 +38,18 @@ if not exist "%PRISMA_SCHEMA%" (
 echo Using schema: %CD%\%PRISMA_SCHEMA%
 
 echo.
+echo [db-guard] Verifying explicit database target confirmation...
+call node scripts\safety\db-guard.js --require-confirmed
+if errorlevel 1 (
+    echo.
+    echo ERROR: db-guard refused. This script targets Supabase and requires
+    echo an explicit confirmed target. Run "node scripts\safety\db-guard.js --which"
+    echo then set IMBONI_DB_CONFIRM and IMBONI_ALLOW_PRODUCTION_DB as instructed.
+    pause
+    popd & endlocal & exit /b 1
+)
+
+echo.
 echo [2/3] Applying database migration to Supabase...
 echo This will add Smart QR tables and fields...
 call npx prisma db push --schema "%PRISMA_SCHEMA%" --accept-data-loss

@@ -1,3 +1,4 @@
+require('./safety/require-safe-db.js') // G2-A db-safety-guard: fail closed on non-disposable DB target
 // GPV Kitchen Workflow Test
 // Advance order through: pending -> accepted -> preparing -> ready -> served
 const http = require('http');

@@ -1,3 +1,4 @@
+require('./safety/require-safe-db.js') // G2-A db-safety-guard: fail closed on non-disposable DB target
 // GPV-001 Phase 14: Close-Day Verification
 // Tests: Z-Report generation (GET), close-day (POST), ledger cross-check,
 //        audit trail, idempotency, GPV-D011 documentation

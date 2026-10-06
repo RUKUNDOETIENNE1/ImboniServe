@@ -1,3 +1,4 @@
+require('./safety/require-safe-db.js') // G2-A db-safety-guard: fail closed on non-disposable DB target
 // GPV-D012 End-to-End Verification: Reservation Lifecycle Integrity
 // Tests the actual API endpoints to verify that PATCH status changes
 // now route through domain methods (confirmReservation, completeReservation, etc.)

@@ -1,3 +1,4 @@
+import './safety/require-confirmed-db' // G2-A db-safety-guard: fail closed on non-disposable DB target
 // @ts-nocheck
 /**
  * Applies the two missing Block 4D columns on ScannedDocument that were

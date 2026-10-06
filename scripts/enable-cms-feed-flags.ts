@@ -1,3 +1,4 @@
+import './safety/require-safe-db' // G2-A db-safety-guard: fail closed on non-disposable DB target
 import { PrismaClient } from '@prisma/client'
 
 async function main() {

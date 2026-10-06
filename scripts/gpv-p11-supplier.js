@@ -1,3 +1,4 @@
+require('./safety/require-safe-db.js') // G2-A db-safety-guard: fail closed on non-disposable DB target
 // GPV-001 Phase 11: Supplier Workflow Verification
 // Tests: create supplier+product (DB), create order (API), list, status transitions,
 //        delivery confirmation, audit trail, close-day link

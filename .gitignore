@@ -64,3 +64,7 @@ next-env.d.ts
 test-output.txt
 tests-output.txt
 tsc-output.txt
+
+# Disposable/local scratch (rehearsal PG cluster, scan tooling)
+.tmp/
+full-suite*.txt
