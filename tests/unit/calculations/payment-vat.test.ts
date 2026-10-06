@@ -70,17 +70,17 @@ describe('VAT on payment paths', () => {
   it('InTouch initiate records 18% VAT for a configured RW business', async () => {
     prisma.business.findUnique.mockResolvedValue({ currency: 'RWF', taxRate: 18 })
     // orderId resolves to a business-owned Sale; the amount is derived from it.
-    // G2-C: the Digital Payment Convenience Fee follows FEE_CONFIG (5%, min
-    // RWF 100) — on RWF 1,000 the fee is max(50, 100) = 100 → gross 1,100.
+    // PD-01 final: flat 5% Digital Payment Convenience Fee, no caps —
+    // RWF 1,000 → fee 50 → gross 1,050 = 105,000 cents.
     prisma.sale.findFirst.mockResolvedValue({ id: 'o1', totalAmountCents: 100000 })
     const handler = require('@/pages/api/payments/intouch/initiate').default
     const { req, res } = reqRes({ amount: 1000, phone: '0780000000', orderId: 'o1' })
     await handler(req, res)
 
     const data = prisma.paymentTransaction.create.mock.calls[0][0].data
-    // gross = 1000 + min-capped fee 100 = 1100 RWF = 110000 cents; VAT-inclusive
-    // extraction: vat = round(110000 * 18/118) = 16780
-    expect(data.vatAmountCents).toBe(Math.round(110000 * 18 / 118))
+    // gross = 1000 * 1.05 = 1050 RWF = 105000 cents; VAT-inclusive extraction:
+    // vat = round(105000 * 18/118) = 16017
+    expect(data.vatAmountCents).toBe(Math.round(105000 * 18 / 118))
     expect(data.exVatAmountCents).toBe(data.paymentAmountCents - data.vatAmountCents)
     expect(data.vatAmountCents).toBeGreaterThan(0)
   })

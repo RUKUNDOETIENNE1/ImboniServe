@@ -1750,8 +1750,8 @@
         "a": "Simply pay with cash.\n\nThe convenience fee applies only to card and mobile money payments. When you pay with cash, you pay exactly the menu price with no additional convenience fee."
       },
       "9": {
-        "q": "What is the minimum and maximum convenience fee?",
-        "a": "The minimum convenience fee is RWF 100 for small orders, and the maximum is RWF 3,500.\n\nThis means you will never pay more than RWF 3,500 in convenience fees, no matter how large your order is."
+        "q": "How is the convenience fee calculated?",
+        "a": "The convenience fee is exactly 5% of your order amount — there is no minimum or maximum.\n\nFor example, an order of RWF 2,000 carries a RWF 100 fee, and an order of RWF 100,000 carries a RWF 5,000 fee."
       },
       "10": {
         "q": "Are tips included in the fee calculation?",

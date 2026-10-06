@@ -1715,8 +1715,8 @@
         "a": "Payez simplement en espèces.\n\nLes frais de service s'appliquent uniquement aux paiements par carte et mobile money. Lorsque vous payez en espèces, vous payez exactement le prix du menu, sans frais de service supplémentaires."
       },
       "9": {
-        "q": "Quels sont les frais de service minimum et maximum ?",
-        "a": "Les frais de service minimum sont de RWF 100 pour les petites commandes, et le maximum est de RWF 3,500.\n\nCela signifie que vous ne paierez jamais plus de RWF 3,500 de frais de service, quelle que soit la taille de votre commande."
+        "q": "Comment les frais de service sont-ils calculés ?",
+        "a": "Les frais de service sont exactement 5 % du montant de votre commande — sans minimum ni maximum.\n\nPar exemple, une commande de 2 000 RWF entraîne des frais de 100 RWF, et une commande de 100 000 RWF entraîne des frais de 5 000 RWF."
       },
       "10": {
         "q": "Les pourboires sont-ils inclus dans le calcul des frais ?",

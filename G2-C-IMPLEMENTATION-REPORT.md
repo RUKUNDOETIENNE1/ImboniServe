@@ -24,10 +24,10 @@ The core invariant is proven by tests:
 > across all migrated channels.
 
 PD-01 is now structurally enforced: `Sale.totalAmountCents` contains
-**basket economics only**. The 5% Digital Payment Convenience Fee was
+**basket economics only**. The Digital Payment Convenience Fee was
 removed from staff sale totals (previously embedded at creation) and now
-exists only on the actual InTouch rail, where it follows `FEE_CONFIG`
-policy (5%, min RWF 100 / max RWF 3,500) exactly once.
+exists only on the actual InTouch rail as a **flat 5%** of the order
+amount — no minimum or maximum (owner-locked final rule).
 
 **Verification:** 2983/2983 tests pass (130/130 suites), production
 `next build` succeeds, cross-channel equivalence + workflow-simulation
@@ -85,7 +85,7 @@ suites drive the real adapters end-to-end.
 | Staff WhatsApp | `src/lib/services/whatsapp-order.service.ts` | `createOrder` delegates to engine; kitchen dispatch in `processIncomingMessage` untouched (intentional pre-payment dispatch preserved per audit). |
 | Add-items | `src/pages/api/orders/[id]/add-items.ts` | Engine persists add-on Sale with `isAddon`/`parentOrderId`/`addedAt` via `extraData`. Auth, feature-gate, kitchen dispatch, realtime emit unchanged. |
 | Pre-order | `src/pages/api/pre-order/schedule.ts` | Engine persists scheduled Sale (`scheduledAt`, `status: 'PENDING'`, `PRE-*` order number). |
-| InTouch initiate | `src/pages/api/payments/intouch/initiate.ts` | Fee now computed by `calculateConvenienceFee` (FEE_CONFIG: 5%, min 100, max 3,500) instead of flat `* 0.05`; `orderAmountCents` already = `Sale.totalAmountCents` (verified). Comments relabeled to PD-01 terminology. |
+| InTouch initiate | `src/pages/api/payments/intouch/initiate.ts` | Fee now computed by `calculateConvenienceFee` (FEE_CONFIG: flat 5%, no caps) instead of an inline `* 0.05`; `orderAmountCents` already = `Sale.totalAmountCents` (verified). Comments relabeled to PD-01 terminology. |
 | Staff receipt | `src/pages/api/sales/index.ts` | EBM receipt no longer renders a convenience-fee line (fee was never actually charged on manual settlement — PD-01). |
 
 ---
@@ -130,7 +130,7 @@ depositCents / remainingCents   per requireDeposit & depositPercent
 |---|---|
 | Cash | None — `feeApplied=false` for `CASH` in `FEE_CONFIG.applyTo` |
 | Staff/manual confirmation (any declared method) | None — no fee is computed or stored on the Sale or its receipt |
-| Actual InTouch initiation (QR→InTouch, WhatsApp→InTouch, staff→InTouch) | `calculateConvenienceFee` → 5% with min RWF 100 / max RWF 3,500, applied once to the customer charge |
+| Actual InTouch initiation (QR→InTouch, WhatsApp→InTouch, staff→InTouch) | `calculateConvenienceFee` → flat 5% (no min/max), applied once to the customer charge |
 | Failed / non-settled | `PaymentTransaction.status=FAILED` → no revenue; fee only exists inside a never-completed transaction |
 
 Rail chain (verified by tests):
@@ -162,14 +162,15 @@ provider reconciliation data — it is never added to the order or charge.
 ## 8. InTouch Interaction
 
 - `orderAmountCents` = `Sale.totalAmountCents` (basket economics) — invariant 7.
-- Customer charge = `orderAmount + fee` (5% w/ caps) → `paymentAmountCents`/`amountCents`.
+- Customer charge = `orderAmount + fee` (flat 5%) → `paymentAmountCents`/`amountCents`.
 - Provider RWF constraint stays at the rail only: `paymentCurrency=RWF`,
   FX via canonical `convertMinorUnits` when `orderCurrency≠RWF`.
 - No code change needed for webhook/completion — `PaymentCompletionService`
   compares `orderAmountCents` to `Sale.totalAmountCents` for full coverage.
-- Behavioral change vs. before: fee follows the capped FEE_CONFIG policy
-  (published ToS) rather than flat uncapped 5% — e.g. a 118 RWF order
-  charges 218 (min fee 100) not 124. Test expectations updated honestly.
+- Final owner rule (post-implementation correction): the fee is **flat 5%
+  with no min/max caps** — a 118 RWF order carries ≈6 RWF, never floored
+  to a minimum. `FEE_CONFIG` caps removed; see
+  `G2-C-FEE-POLICY-FINAL-CORRECTION-REPORT.md`.
 
 ---
 
@@ -216,7 +217,8 @@ provider reconciliation data — it is never added to the order or charge.
 - `tests/security/whatsapp-twilio-webhook.test.ts` — same fixtures.
 - `tests/unit/currency/payment-currency-consistency.test.ts`,
   `tests/unit/calculations/payment-vat.test.ts`,
-  `tests/reliability/j2-intouch-remediation.test.ts` — expected charges updated for the capped FEE_CONFIG fee (min RWF 100), with comments documenting the policy.
+  `tests/reliability/j2-intouch-remediation.test.ts` — expected charges updated
+  for the flat 5% Digital Payment Convenience Fee (no min/max caps).
 
 No test was weakened; two semantics changed deliberately and are
 documented: (a) tax now comes from the Business record not caller
@@ -254,11 +256,10 @@ Order→Sale→Payment→Kitchen→Events→Intelligence is verified per channel
 
 ## 15. Remaining Blockers / Known Gaps
 
-1. **Fee caps vs. owner wording** — owner clarification says "5%"; the
-   published ToS/`FEE_CONFIG` applies min RWF 100 / max RWF 3,500.
-   Implementation follows the published policy. If the owner intends a
-   flat uncapped 5%, that is a one-line FEE_CONFIG change — flag for
-   confirmation.
+1. **Fee caps** — RESOLVED by owner decision: flat 5%, no min/max.
+   `FEE_CONFIG.digitalPayment` caps removed; admin fee-settings page no
+   longer exposes them; customer-facing text updated. See
+   `G2-C-FEE-POLICY-FINAL-CORRECTION-REPORT.md`.
 2. **`gatewayFeeEstimatedCents`** remains an estimate (3% of charge)
    until InTouch settlement/reconciliation data is wired (G2-D+).
 3. **Discounts/modifiers** — `Promotion`/`PromotionRedemption` exist in

@@ -4,12 +4,11 @@
  */
 
 export const FEE_CONFIG = {
-  // Digital payment convenience fee
+  // Digital payment convenience fee — PD-01 locked: flat 5%, no min/max caps,
+  // only when an actual supported digital payment rail is used.
   digitalPayment: {
     enabled: true,
     percent: 5.0, // VAT-inclusive presentation
-    minFee: 100, // RWF
-    maxFee: 3500, // RWF
     applyTo: ['WEB', 'MTN_MOBILE_MONEY', 'AIRTEL_MONEY'],
     excludeFrom: ['CASH', 'BANK_TRANSFER'],
     excludeTips: true,

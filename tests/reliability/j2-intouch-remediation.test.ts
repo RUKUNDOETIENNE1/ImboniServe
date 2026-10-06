@@ -418,10 +418,10 @@ describe('J2 P1-1: initiate validates and derives the Sale relationship', () => 
     // Order amount derived from Sale (11800), NOT the client-supplied 999999
     expect(created.orderAmountCents).toBe(11800)
     expect(created.netToBusinessCents).toBe(11800)
-    // Customer is still charged the fee-inclusive gross. G2-C: the Digital
-    // Payment Convenience Fee follows FEE_CONFIG (5%, min RWF 100) —
-    // 118 * 0.05 = 5.9 → min 100 → 218 * 100 = 21800.
-    expect(created.amountCents).toBe(21800)
+    // Customer is still charged the fee-inclusive gross. PD-01 final: flat
+    // 5% Digital Payment Convenience Fee, no min caps —
+    // 118 * 0.05 = 5.9 → rounds to 6 → 124 * 100 = 12400.
+    expect(created.amountCents).toBe(12400)
     expect(res.status).toHaveBeenCalledWith(200)
   })
 

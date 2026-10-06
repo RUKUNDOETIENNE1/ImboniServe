@@ -57,7 +57,7 @@ export default function ServiceTerms() {
                 <li><strong>Availability:</strong> Service is available during your business operating hours</li>
                 <li><strong>Menu Updates:</strong> You are responsible for keeping menu items and prices current</li>
                 <li><strong>Order Accuracy:</strong> Customers can modify orders before confirmation; changes after confirmation require staff approval</li>
-                <li><strong>Payment:</strong> Digital payments incur a {feePercent}% convenience fee (min RWF 100, max RWF 3,500)</li>
+                <li><strong>Payment:</strong> Digital payments incur a {feePercent}% Digital Payment Convenience Fee — no minimum or maximum</li>
               </ul>
             </section>
 
@@ -262,7 +262,7 @@ export default function ServiceTerms() {
                 <li><strong>Mises à jour du menu :</strong> Vous êtes responsable de la mise à jour des articles et des prix</li>
                 <li><strong>Exactitude des commandes :</strong> Les clients peuvent modifier leurs commandes avant confirmation ;
                   après confirmation, tout changement requiert l'approbation du personnel</li>
-                <li><strong>Paiement :</strong> Les paiements numériques entraînent des frais de {feePercent}% (min RWF 100, max RWF 3,500)</li>
+                <li><strong>Paiement :</strong> Les paiements numériques entraînent des frais de {feePercent}% — sans minimum ni maximum</li>
               </ul>
             </section>
 

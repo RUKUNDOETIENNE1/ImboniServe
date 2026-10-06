@@ -116,7 +116,7 @@ Three *distinct* fee concepts exist and are currently conflated:
 
 | Fee | Who pays | Where applied | Today |
 |---|---|---|---|
-| **Convenience fee** (customer-facing digital surcharge) | Customer | `sales.service.ts` via `fee-calculator.ts` — 5%, min RWF 100, max RWF 3,500, on WEB/MTN/AIRTEL | Added **into `Sale.totalAmountCents`** for staff digital orders only |
+| **Digital Payment Convenience Fee** (customer-facing digital surcharge) | Customer | `fee-calculator.ts` — **flat 5%, no min/max**, on WEB/MTN/AIRTEL; applied only at the actual InTouch rail | **Not** in `Sale.totalAmountCents` — transaction-level charge only |
 | **Provider fee** (InTouch payment surcharge) | Customer | `intouch/initiate.ts` — 5% "all-inclusive payment fee" on top of the order amount | Added to the **payment charge**, recorded in `paymentAmountCents`; NOT in `Sale.totalAmountCents`; `orderAmountCents` preserves the pre-fee total |
 | **Gateway cost** (InTouch's 3% fee to Imboni) | Platform/business economics | `intouch/initiate.ts` — `gatewayFeeEstimatedCents`; net `platformFeeCents` = customer fee − gateway cost | Internal margin accounting on the transaction |
 

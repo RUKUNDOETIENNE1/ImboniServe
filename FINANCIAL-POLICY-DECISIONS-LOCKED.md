@@ -64,9 +64,12 @@ canonical basket/`Sale` total.
 ### Rationale / evidence
 
 - Published customer terms (`src/pages/service-terms.tsx`): digital payments
-  incur a 5% convenience fee (min RWF 100, max RWF 3,500); cash does not.
-  The fee follows the **payment method chosen**, which is only certain at
-  payment time.
+  incur a **flat 5% Digital Payment Convenience Fee — no minimum or maximum**;
+  cash does not. The fee follows the **payment method chosen**, which is only
+  certain at payment time.
+- **Owner correction (final):** the fee is exactly `amount × 5%` with normal
+  integer rounding — no min/max caps. A 118 RWF basket carries ≈6 RWF; a
+  200,000 RWF order carries 10,000 RWF. `FEE_CONFIG` minFee/maxFee removed.
 - InTouch initiation (`payments/intouch/initiate.ts`) already implements the
   rail model: `orderAmountCents` (pre-fee order amount) vs
   `paymentAmountCents` (fee-inclusive charged gross), and the webhook
@@ -92,8 +95,8 @@ canonical basket/`Sale` total.
 
 ### Intentionally NOT decided here
 
-- Whether the fee %, caps, or method applicability change (existing
-  `FEE_CONFIG` values stand until a product decision revisits them).
+- Whether the fee % or method applicability change (flat 5%, no caps, is the
+  locked rule — `FEE_CONFIG` minFee/maxFee removed).
 - How the fee is displayed at payment time (G3 UX).
 
 ### G2-C implications
