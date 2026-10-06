@@ -36,6 +36,7 @@ const mockPrisma = {
   },
   menuItem: {
     findUnique: jest.fn(),
+    findMany: jest.fn(),
     count: jest.fn(),
   },
   menuItemCandidate: {},
@@ -233,6 +234,14 @@ describe('orders/[id]/add-items', () => {
     })
     mockPrisma.menuItem.findUnique.mockResolvedValue({
       id: 'mi-1', name: 'Item', priceCents: 1000, businessId: 'biz-a',
+    })
+    // G2-C: the canonical Order Engine bulk-resolves items via findMany and
+    // reads tax/currency from the Business record.
+    mockPrisma.menuItem.findMany.mockResolvedValue([
+      { id: 'mi-1', name: 'Item', priceCents: 1000, businessId: 'biz-a' },
+    ])
+    mockPrisma.business.findUnique.mockResolvedValue({
+      ownerId: 'u1', taxMode: 'INCLUSIVE', taxRate: 18, currency: 'RWF',
     })
     mockPrisma.sale.create.mockResolvedValue({
       id: 'sale-addon', orderNumber: 'ADD-ORD-1', totalAmountCents: 2000,

@@ -6,6 +6,8 @@
 import { prisma } from '@/lib/prisma';
 import { OrderSource } from '@prisma/client';
 import type { Prisma } from '@prisma/client';
+import { priceBasket, createOrder as engineCreateOrder } from '@/lib/order-engine';
+import type { OrderEconomics } from '@/lib/order-engine';
 
 export interface OrderItem {
   menuItemId: string;
@@ -51,78 +53,28 @@ export async function calculateOrderPricing(
   isRemote: boolean,
   requireDeposit: boolean,
   depositPercent: number = 50,
-  taxMode: 'INCLUSIVE' | 'EXCLUSIVE' = 'EXCLUSIVE',
-  taxRate: number = 18.0
+  taxMode?: 'INCLUSIVE' | 'EXCLUSIVE',
+  taxRate?: number
 ): Promise<OrderPricing> {
-  // Reject empty orders and invalid quantities — the API layer enforces this
-  // via Zod, but the service must not price meaningless orders for other callers.
-  if (items.length === 0) {
-    throw new Error('Order must have at least one item');
-  }
-  for (const item of items) {
-    if (!Number.isInteger(item.quantity) || item.quantity <= 0) {
-      throw new Error('Item quantity must be a positive integer');
-    }
-  }
-
-  // 1. Fetch menu items and calculate subtotal.
-  // Dedupe: an order may list the same menu item on multiple lines.
-  const menuItemIds = [...new Set(items.map(item => item.menuItemId))];
-  const menuItems = await prisma.menuItem.findMany({
-    where: {
-      id: { in: menuItemIds },
-      businessId: branchId,
-      isAvailable: true
-    }
+  // Canonical Order Engine (G2-C): tax mode/rate and currency come from the
+  // authoritative Business record, not caller-supplied parameters.
+  const economics = await priceBasket({
+    businessId: branchId,
+    items,
+    requireAvailableItems: true,
+    requireDeposit: isRemote && requireDeposit,
+    depositPercent,
   });
 
-  if (menuItems.length !== menuItemIds.length) {
-    throw new Error('Some menu items not found or unavailable');
-  }
-  
-  const menuPriceSumCents = items.reduce((sum, item) => {
-    const menuItem = menuItems.find(mi => mi.id === item.menuItemId);
-    if (!menuItem) throw new Error(`Menu item ${item.menuItemId} not found`);
-    return sum + (menuItem.priceCents * item.quantity);
-  }, 0);
-  
-  // 2. No platform fee for customers (business pays 5% commission at payout)
-  const platformFeeCents = 0;
-  
-  // 3. Calculate VAT based on tax mode
-  let subtotalCents: number;
-  let vatCents: number;
-  let totalCents: number;
-  
-  if (taxMode === 'INCLUSIVE') {
-    // Menu prices already include VAT
-    // Extract VAT portion: VAT = Total × (rate / (100 + rate))
-    totalCents = menuPriceSumCents;
-    vatCents = Math.round(totalCents * (taxRate / (100 + taxRate)));
-    subtotalCents = totalCents - vatCents;
-  } else {
-    // EXCLUSIVE: Add VAT on top of menu prices
-    subtotalCents = menuPriceSumCents;
-    vatCents = Math.round(subtotalCents * (taxRate / 100));
-    totalCents = subtotalCents + vatCents;
-  }
-  
-  // 5. Calculate deposit if required
-  const depositCents = (isRemote && requireDeposit)
-    ? Math.round(totalCents * (depositPercent / 100))
-    : 0;
-  
-  const remainingCents = totalCents - depositCents;
-  
   return {
-    subtotalCents,
-    platformFeeCents,
-    vatCents,
-    totalCents,
-    depositCents,
-    remainingCents,
-    taxMode,
-    taxRate
+    subtotalCents: economics.subtotalCents,
+    platformFeeCents: economics.orderFeeCents,
+    vatCents: economics.taxCents,
+    totalCents: economics.totalCents,
+    depositCents: economics.depositCents,
+    remainingCents: economics.remainingCents,
+    taxMode: economics.taxMode,
+    taxRate: economics.taxRate
   };
 }
 
@@ -173,10 +125,8 @@ export async function createDraftOrder(
   pricing: OrderPricing,
   db: Prisma.TransactionClient | typeof prisma = prisma
 ): Promise<{ saleId: string; orderNumber: string }> {
-  // Generate order number
-  const orderNumber = `ORD-${Date.now()}-${Math.random().toString(36).substr(2, 6).toUpperCase()}`;
-  
-  // Get or create customer if phone provided
+  // Get or create customer if phone provided (channel-specific upsert stays
+  // with the QR adapter; the engine persists the resolved customerId).
   let customerId: string | undefined;
   if (input.customerPhone) {
     const customer = await db.customer.upsert({
@@ -197,63 +147,44 @@ export async function createDraftOrder(
     });
     customerId = customer.id;
   }
-  
-  // Get business owner as default user
-  const business = await db.business.findUnique({
-    where: { id: input.branchId },
-    select: { ownerId: true }
-  });
-  
-  if (!business) {
-    throw new Error('Business not found');
-  }
-  
-  // Fetch actual menu item prices for correct per-item pricing
-  const menuItemIds = input.items.map(i => i.menuItemId);
-  const menuItems = await db.menuItem.findMany({
-    where: { id: { in: menuItemIds }, businessId: input.branchId },
-    select: { id: true, priceCents: true },
-  });
-  const menuPriceMap = new Map(menuItems.map(mi => [mi.id, mi.priceCents]));
 
-  // Create sale with items
-  const sale = await db.sale.create({
-    data: {
-      orderNumber,
+  // Canonical Order Engine (G2-C): Sale + SaleItems created with basket
+  // economics — pricing computed by the caller's priceBasket() is reused.
+  const precomputed: OrderEconomics = {
+    itemsCents: pricing.taxMode === 'INCLUSIVE' ? pricing.totalCents : pricing.subtotalCents,
+    discountCents: 0,
+    orderFeeCents: pricing.platformFeeCents,
+    subtotalCents: pricing.subtotalCents,
+    taxCents: pricing.vatCents,
+    totalCents: pricing.totalCents,
+    depositCents: pricing.depositCents,
+    remainingCents: pricing.remainingCents,
+    taxMode: pricing.taxMode,
+    taxRate: pricing.taxRate,
+    currency: '',
+  };
+
+  const { sale } = await engineCreateOrder(
+    {
       businessId: input.branchId,
-      userId: business.ownerId,
+      items: input.items,
+      orderSource: input.orderSource,
+      paymentMethod: input.paymentMethod === 'DIGITAL' ? 'WEB' : 'CASH',
+      status: 'ACTIVE',
       customerId,
+      customerPhone: input.customerPhone,
+      customerName: input.customerName,
       tableId: input.tableId,
       tableSessionId: input.tableSessionId,
       participantId: input.participantId,
-      totalAmountCents: pricing.totalCents,
-      paymentMethod: input.paymentMethod === 'DIGITAL' ? 'WEB' : 'CASH',
-      paymentStatus: 'PENDING',
-      status: 'ACTIVE',
-      orderSource: input.orderSource,
       scheduledAt: input.scheduledAt,
-      depositCents: pricing.depositCents,
-      customerPhone: input.customerPhone,
-      customerName: input.customerName,
       orderTokenJti: input.orderTokenJti,
-      items: {
-        create: input.items.map(item => {
-          const unitPrice = menuPriceMap.get(item.menuItemId) || 0;
-          return {
-            menuItemId: item.menuItemId,
-            quantity: item.quantity,
-            unitPriceCents: unitPrice,
-            totalPriceCents: unitPrice * item.quantity,
-            instructions: item.notes
-              ? { notes: [item.notes], source: input.orderSource }
-              : undefined,
-            instructionTags: item.instructionTags || []
-          };
-        })
-      }
-    }
-  });
-  
+      requireAvailableItems: true,
+      precomputed,
+    },
+    db
+  );
+
   return {
     saleId: sale.id,
     orderNumber: sale.orderNumber

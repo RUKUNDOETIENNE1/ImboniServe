@@ -1,7 +1,6 @@
 import { prisma } from '@/lib/prisma'
 import type { CreateSaleInput, UpdateSaleInput, SalesQueryInput, CancelSaleInput } from '@/lib/validations/sales.schema'
-import { calculateConvenienceFee } from '@/lib/pricing/fee-calculator'
-import type { PaymentMethod } from '@/lib/pricing/fee-config'
+import { createOrder as engineCreateOrder } from '@/lib/order-engine'
 import { PaymentCompletionService } from './payment-completion.service'
 import { FinancialTruthService, CostSource } from './financial-truth.service'
 import { GuestRecognitionService } from './guest-recognition.service'
@@ -11,42 +10,8 @@ import { isCompletedRevenueSale } from '@/lib/revenue/completed-revenue'
 
 export class SalesService {
   static async createSale(userId: string, input: CreateSaleInput) {
-    // Server-authoritative pricing (Phase 3R — P1-1): resolve every menu item
-    // from the database, scoped to this business, and derive prices
-    // server-side. Client-supplied unitPriceCents is never financial truth.
-    const menuItemIds = [...new Set(input.items.map(i => i.menuItemId))]
-    const menuItems = await prisma.menuItem.findMany({
-      where: { id: { in: menuItemIds }, businessId: input.businessId },
-      select: { id: true, priceCents: true },
-    })
-    const priceById = new Map(menuItems.map(mi => [mi.id, mi.priceCents]))
-    const missingIds = menuItemIds.filter(id => !priceById.has(id))
-    if (missingIds.length > 0) {
-      throw new Error('Invalid menu items for this business')
-    }
-
-    const pricedItems = input.items.map(item => ({
-      menuItemId: item.menuItemId,
-      quantity: item.quantity,
-      unitPriceCents: priceById.get(item.menuItemId)!,
-    }))
-
-    let totalAmountCents = pricedItems.reduce((sum, item) => sum + (item.unitPriceCents * item.quantity), 0)
-    const subtotalRWF = Math.round(totalAmountCents / 100)
-
-    const feeCalc = calculateConvenienceFee(
-      subtotalRWF,
-      input.paymentMethod as unknown as PaymentMethod,
-      true,
-      0
-    )
-
-    const convenienceFeeCents = feeCalc.feeApplied ? feeCalc.convenienceFee * 100 : 0
-    totalAmountCents = totalAmountCents + convenienceFeeCents
-    
-    const orderNumber = `ORD-${Date.now()}-${Math.random().toString(36).substring(2, 9).toUpperCase()}`
-
-    // Upsert customer if phone provided
+    // Upsert customer if phone provided (channel-specific guest recognition
+    // runs before canonical order creation).
     let customerId: string | undefined
     if (input.clientPhone) {
       try {
@@ -60,32 +25,23 @@ export class SalesService {
       }
     }
 
-    const sale = await prisma.sale.create({
-      data: {
-        orderNumber,
-        businessId: input.businessId,
-        userId,
-        customerId: customerId || null,
-        customerPhone: input.clientPhone || null,
-        totalAmountCents,
-        paymentMethod: input.paymentMethod,
-        // GPV-D010 FIX: Don't pre-set COMPLETED for CASH — let PaymentCompletionService
-        // handle the full atomic transition (status, paymentStatus, isPaid, ledger entry).
-        // Pre-setting paymentStatus='COMPLETED' causes the idempotent guard in
-        // PaymentCompletionService to skip, which means no ledger entry is created.
-        paymentStatus: 'PENDING',
-        paymentReference: input.paymentReference,
-        notes: input.notes,
-        isPaid: false,
-        items: {
-          create: pricedItems.map(item => ({
-            menuItemId: item.menuItemId,
-            quantity: item.quantity,
-            unitPriceCents: item.unitPriceCents,
-            totalPriceCents: item.unitPriceCents * item.quantity,
-          })),
-        },
-      },
+    // Canonical Order Engine (G2-C): server-authoritative pricing, business
+    // tax configuration, and Sale persistence all live in one place.
+    // totalAmountCents = basket economics only — the Digital Payment
+    // Convenience Fee is never embedded (PD-01, rail-only).
+    const { sale } = await engineCreateOrder({
+      businessId: input.businessId,
+      items: input.items.map(i => ({
+        menuItemId: i.menuItemId,
+        quantity: i.quantity,
+      })),
+      orderSource: 'WAITER_POS',
+      userId,
+      customerId,
+      customerPhone: input.clientPhone || undefined,
+      paymentMethod: input.paymentMethod,
+      paymentReference: input.paymentReference,
+      notes: input.notes,
       include: {
         items: {
           include: {

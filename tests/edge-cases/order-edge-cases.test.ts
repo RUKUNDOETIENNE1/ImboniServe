@@ -16,6 +16,11 @@ describe('📦 Order Edge Cases', () => {
 
   beforeEach(() => {
     resetAllMocks();
+    // G2-C: the canonical Order Engine reads tax/currency from the Business
+    // record — tests must supply the authoritative config fixture.
+    mockPrisma.business.findUnique.mockResolvedValue(
+      createMockBusiness({ taxMode: 'EXCLUSIVE', taxRate: 18.0, currency: 'RWF' })
+    );
   });
 
   // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

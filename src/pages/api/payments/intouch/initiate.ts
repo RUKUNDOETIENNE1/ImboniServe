@@ -9,6 +9,8 @@ import { resolveBusinessContext } from '@/lib/api/business-context'
 import { successResponse, errorResponse } from '@/lib/api/response-helpers'
 import { ensurePaymentLedgerEvent } from '@/lib/services/payment-ledger-events.service'
 import { convertMinorUnits, getDefaultPaymentRateMaxAgeHours, getRateTypeForOperation } from '@/lib/services/currency-exchange.service'
+import { calculateConvenienceFee } from '@/lib/pricing/fee-calculator'
+import { FEE_CONFIG } from '@/lib/pricing/fee-config'
 
 /**
  * POST /api/payments/intouch/initiate
@@ -66,8 +68,14 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     // Generate unique transaction ID
     const requestTransactionId = InTouchService.generateRequestTransactionId()
 
-    // Calculate total with 5% all-inclusive payment fee (customer-facing)
-    const paymentFee = Math.round(baseAmount * 0.05)
+    // Digital Payment Convenience Fee (PD-01): applied at this rail only —
+    // never embedded in Sale.totalAmountCents. FEE_CONFIG carries the
+    // published policy (5%, min/max caps); do not hardcode the percent.
+    const railPaymentMethod = phone.startsWith('078') || phone.startsWith('079')
+      ? 'MTN_MOBILE_MONEY'
+      : 'AIRTEL_MONEY'
+    const feeCalc = calculateConvenienceFee(baseAmount, railPaymentMethod, true, 0)
+    const paymentFee = feeCalc.feeApplied ? feeCalc.convenienceFee : 0
     const totalAmount = baseAmount + paymentFee
 
     const orderCurrency = (business?.currency || 'RWF').toUpperCase()
@@ -104,9 +112,10 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       exchangeRateRecordId = converted.rateSnapshot.sourceRecordId || null
     }
 
-    // Internal cost breakdown (not shown to customer)
-    // InTouch gateway fee: 3% of payment amount (RWF)
-    // Platform margin: payment fee - gateway fee
+    // Internal cost breakdown (not shown to customer).
+    // gatewayFeeEstimatedCents is an internal ESTIMATE of the provider's
+    // processing cost — the authoritative provider fee comes from InTouch
+    // settlement/reconciliation data (PD-01). It is never part of the order.
     const gatewayFeeCents = Math.round(paymentAmountCents * 0.03)
     const platformMarginCents = Math.max(0, paymentFee * 100 - gatewayFeeCents)
 
@@ -151,7 +160,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
         payerPhone: phone,
         status: 'PENDING',
         gateway: 'INTOUCH',
-        paymentMethod: phone.startsWith('078') || phone.startsWith('079') ? 'MTN_MOBILE_MONEY' : 'AIRTEL_MONEY',
+        paymentMethod: railPaymentMethod,
         paymentProvider: phone.startsWith('078') || phone.startsWith('079') ? 'MTN' : 'AIRTEL',
         businessId: ctx.businessId,
         rawRequest: {
@@ -162,9 +171,9 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
           exchangeRateType,
           exchangeRateSource,
           exchangeRateDate: exchangeRateEffectiveDate?.toISOString() || null,
-          paymentFee, // 5% all-inclusive (customer-facing)
-          gatewayFeeCents, // 3% (internal)
-          platformMarginCents, // 2% (internal)
+          paymentFee, // Digital Payment Convenience Fee (customer-facing)
+          gatewayFeeCents, // provider cost estimate (internal)
+          platformMarginCents, // fee minus estimated provider cost (internal)
           phone,
           orderId,
           description,
@@ -226,8 +235,8 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
         amountCurrency: paymentCurrency,
         orderAmount: totalAmount,
         orderCurrency,
-        paymentFee, // 5% all-inclusive (customer-facing)
-        feePercentage: 5, // Always show 5% to customer
+        paymentFee, // Digital Payment Convenience Fee (customer-facing)
+        feePercentage: FEE_CONFIG.digitalPayment.percent,
       })
     )
   } catch (error: any) {
