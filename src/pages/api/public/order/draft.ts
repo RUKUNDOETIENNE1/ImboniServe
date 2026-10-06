@@ -38,7 +38,9 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       tableSessionId: z.string().cuid().optional(),
       participantId: z.string().cuid().optional(),
       branchId: z.string().cuid().optional(),
-      paymentMethod: z.enum(['CASH', 'MTN_MOBILE_MONEY', 'AIRTEL_MONEY', 'BANK_TRANSFER', 'WEB', 'OTHER']).optional(),
+      // 'WEB' removed for launch (G1): it routed to the parked IremboPay
+      // provider. Reintroduce with the InTouch checkout wiring in G3.
+      paymentMethod: z.enum(['CASH', 'MTN_MOBILE_MONEY', 'AIRTEL_MONEY', 'BANK_TRANSFER', 'OTHER']).optional(),
       sessionToken: z.string().optional(),
       idempotencyKey: z.string().optional()
     });
@@ -142,7 +144,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
           }
         }
 
-        const selectedPaymentMethod = paymentMethod || 'WEB';
+        const selectedPaymentMethod = paymentMethod || 'CASH';
         
         const created = await createDraftOrder(
           {
@@ -264,9 +266,11 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       }
     }
 
-    // Create IremboPay invoice only for online payment method
+    // Create IremboPay invoice only for online payment method.
+    // PARKED (G1): 'WEB' is no longer an accepted paymentMethod, so this
+    // block is unreachable — preserved as the seam where G3 wires InTouch.
     let invoice: InvoiceResponse | null = null;
-    const selectedPaymentMethod = paymentMethod || 'WEB';
+    const selectedPaymentMethod = paymentMethod || 'CASH';
     const requiresOnlinePayment = selectedPaymentMethod === 'WEB';
     
     if (requiresOnlinePayment) {
@@ -373,9 +377,9 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       paymentTransactionId,
       paymentMethod: selectedPaymentMethod,
       paymentLinkUrl: invoice ? invoice.paymentLinkUrl : null,
-      // WEB payment requires an IremboPay payment link. While that provider is
-      // not configured the invoice step yields no link — flag manual staff
-      // confirmation so the customer is never shown a dead-end payment path.
+      // WEB (parked) payment required an IremboPay payment link; unreachable
+      // since G1 removed WEB from accepted methods. Manual methods still flag
+      // manual staff confirmation so no customer hits a dead-end payment path.
       requiresManualConfirmation:
         ['CASH', 'MTN_MOBILE_MONEY', 'AIRTEL_MONEY', 'BANK_TRANSFER', 'OTHER'].includes(selectedPaymentMethod)
         || (selectedPaymentMethod === 'WEB' && !invoice?.paymentLinkUrl),
@@ -409,7 +413,11 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     return res.status(201).json(response);
   } catch (error: any) {
     console.error('Error creating draft order:', error);
-    
+
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ error: 'Invalid request', details: error.issues });
+    }
+
     if (error.message.includes('Token')) {
       return res.status(401).json({ error: error.message });
     }

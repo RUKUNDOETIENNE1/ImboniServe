@@ -6,7 +6,6 @@ import { useTranslation } from '@/lib/i18n'
 import {
   Globe,
   Megaphone,
-  Palette,
   Gift,
   Rss,
   Video,
@@ -24,11 +23,6 @@ const featuredCapabilities = [
     icon: <Megaphone className="w-6 h-6" />,
     title: 'WhatsApp Campaigns',
     desc: 'Targeted campaigns to CRM segments such as Champions, At Risk, and New, directly on WhatsApp. Personalized messages with delivery tracking.',
-  },
-  {
-    icon: <Palette className="w-6 h-6" />,
-    title: 'Site Builder',
-    desc: 'Create your own website with AI content generation. Template selection, branding customization, and one-click publishing.',
   },
   {
     icon: <Gift className="w-6 h-6" />,
@@ -53,7 +47,7 @@ export default function GrowthFeaturesPage() {
   return (
     <PublicLayout
       title={t('features_growth.title_page', 'Growth Features — Imboni Serve')}
-      metaDescription={t('features_growth.meta_description', 'Acquire and retain customers with Discovery listings, WhatsApp campaigns, site builder, and content tools.')}
+      metaDescription={t('features_growth.meta_description', 'Acquire and retain customers with Discovery listings, WhatsApp campaigns, and content tools.')}
     >
       <Head>
         <meta name="robots" content="index,follow" />

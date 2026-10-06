@@ -333,7 +333,7 @@ export default function PaymentAnalyticsDashboard({ businessId }: { businessId: 
           
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
             <div className="bg-white rounded-xl p-4 border border-green-200">
-              <p className="text-sm text-slate-600" suppressHydrationWarning>{t('payment_analytics.would_have_paid', 'Would Have Paid (IremboPay Only)')}</p>
+              <p className="text-sm text-slate-600" suppressHydrationWarning>{t('payment_analytics.would_have_paid', 'Would Have Paid (Online Payments)')}</p>
               <p className="text-2xl font-bold text-red-600">
                 {(stats.feeSavings.wouldHavePaid / 100).toLocaleString()} RWF
               </p>

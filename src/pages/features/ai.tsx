@@ -5,7 +5,6 @@ import PublicLayout from '@/components/PublicLayout'
 import { useTranslation } from '@/lib/i18n'
 import {
   Sparkles,
-  Package,
   BrainCircuit,
   AlertTriangle,
   Target,
@@ -22,11 +21,6 @@ const heroCapability = {
 }
 
 const aiCapabilities = [
-  {
-    icon: <Package className="w-6 h-6" />,
-    title: 'Auto-Reorder AI',
-    desc: 'AI analyzes demand patterns, lead times, and safety stock to suggest reorders with confidence scores. One click to approve. Reduce stockouts.',
-  },
   {
     icon: <BrainCircuit className="w-6 h-6" />,
     title: 'AI Insight Reports',
@@ -61,7 +55,7 @@ export default function AIFeaturesPage() {
   return (
     <PublicLayout
       title={t('features_ai.title_page', 'AI Features — Imboni Serve')}
-      metaDescription={t('features_ai.meta_description', 'AI Menu Builder, auto-reorder, insight reports, cost anomaly alerts, A/B testing, and an optimization hub. AI that does real work.')}
+      metaDescription={t('features_ai.meta_description', 'AI Menu Builder, insight reports, cost anomaly alerts, A/B testing, and an optimization hub. AI that does real work.')}
     >
       <Head>
         <meta name="robots" content="index,follow" />

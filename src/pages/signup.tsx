@@ -350,13 +350,7 @@ export default function Signup() {
                 <option value="HOTEL">{t('auth.business_type_hotel', 'Hotel')}</option>
                 <option value="CAFE">{t('auth.business_type_cafe', 'Café / Coffee Shop')}</option>
                 <option value="BAR">{t('auth.business_type_bar', 'Bar / Pub')}</option>
-                <option value="SUPPLIER">{t('auth.business_type_supplier', 'Supplier (No free trial)')}</option>
               </select>
-              {formData.businessType === 'SUPPLIER' && (
-                <p className="mt-2 text-sm text-amber-600">
-                  ⚠️ {t('auth.supplier_no_trial', `Suppliers are not eligible for the ${PRICING_CONFIG.trialDays ?? 14}-day free trial. Paid plan required.`)}
-                </p>
-              )}
             </div>
 
             {/* Referral Code */}
@@ -442,18 +436,14 @@ export default function Signup() {
               disabled={loading || !agreedToTerms}
               className="w-full bg-imboni-blue text-white font-medium py-3 px-4 rounded-lg hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-imboni-blue disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {loading 
-                ? t('auth.creating_account', 'Creating Account...') 
-                : formData.businessType === 'SUPPLIER'
-                  ? t('auth.create_account', 'Create Account')
-                  : t('auth.start_free_trial', `Start Your ${PRICING_CONFIG.trialDays ?? 14}-Day Free Trial`)
+              {loading
+                ? t('auth.creating_account', 'Creating Account...')
+                : t('auth.start_free_trial', `Start Your ${PRICING_CONFIG.trialDays ?? 14}-Day Free Trial`)
               }
             </button>
-            {formData.businessType !== 'SUPPLIER' && (
-              <p className="text-center text-sm text-gray-500 mt-2">
-                {t('auth.no_credit_card', 'No credit card required. Cancel anytime.')}
-              </p>
-            )}
+            <p className="text-center text-sm text-gray-500 mt-2">
+              {t('auth.no_credit_card', 'No credit card required. Cancel anytime.')}
+            </p>
           </form>
 
           <div className="mt-6 text-center">

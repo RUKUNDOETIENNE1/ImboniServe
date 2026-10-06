@@ -35,7 +35,7 @@ const featureCategories = [
     desc: 'AI that does real work, beyond dashboards.',
     href: '/features/ai',
     color: 'bg-yellow-50 text-imboni-gold',
-    highlights: ['AI Menu Builder', 'Auto-Reorder AI', 'A/B Testing'],
+    highlights: ['AI Menu Builder', 'Insight Reports', 'A/B Testing'],
   },
   {
     key: 'analytics',
@@ -62,7 +62,7 @@ const featureCategories = [
     desc: 'Switch once. Grow forever.',
     href: '/features/growth',
     color: 'bg-emerald-50 text-emerald-700',
-    highlights: ['Discovery Listing', 'WhatsApp Campaigns', 'Site Builder'],
+    highlights: ['Discovery Listing', 'WhatsApp Campaigns', 'Content Management'],
   },
   {
     key: 'infrastructure',

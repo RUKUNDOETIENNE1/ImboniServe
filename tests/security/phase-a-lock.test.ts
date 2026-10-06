@@ -3,8 +3,8 @@
  *
  * P0-1  QR draft: MoMo payment methods map to valid PaymentGateway enum
  *       (previously 'MTN_MONEY'/'AIRTEL_MONEY' → Prisma throw → 500).
- * P1-5  WEB payment: when IremboPay produces no payment link the order must
- *       flag manual staff confirmation instead of a dead-end.
+ * P1-5  Launch boundary (G1): WEB is rejected — it routed to the parked
+ *       IremboPay provider — and omitted methods default to CASH.
  * P0-2  /api/dashboard/{ceo,cfo}: platform-wide aggregates require executive
  *       roles — tenant OWNER denied.
  * P1-1  DIE intelligence/control-plane endpoints: unauthenticated → 401.
@@ -217,24 +217,22 @@ describe('QR draft — payment gateway correctness', () => {
     )
   })
 
-  it('WEB without an IremboPay link flags manual confirmation (no dead-end)', async () => {
-    ;(IremboPayService.createInvoice as jest.Mock).mockRejectedValue(new Error('no creds'))
+  it('WEB is rejected — IremboPay is parked, not a launch option (G1)', async () => {
     const { req, res } = reqRes({ body: draftBody('WEB') })
     await draftHandler(req, res)
-    expect(res.statusCode).toBe(201)
-    expect(res.body.paymentLinkUrl).toBeNull()
-    expect(res.body.requiresManualConfirmation).toBe(true)
+    expect(res.statusCode).toBe(400)
+    expect(IremboPayService.createInvoice).not.toHaveBeenCalled()
+    expect(mockPrisma.paymentTransaction.create).not.toHaveBeenCalled()
   })
 
-  it('WEB with a working IremboPay link does not flag manual confirmation', async () => {
-    ;(IremboPayService.createInvoice as jest.Mock).mockResolvedValue({
-      invoiceNumber: 'INV-1', paymentLinkUrl: 'https://pay.example/1', expiryAt: null,
-    })
-    const { req, res } = reqRes({ body: draftBody('WEB') })
+  it('omitted paymentMethod defaults to CASH (pay-at-venue), not the parked rail', async () => {
+    const { accessToken, items, mode } = draftBody('CASH')
+    const { req, res } = reqRes({ body: { accessToken, items, mode } })
     await draftHandler(req, res)
     expect(res.statusCode).toBe(201)
-    expect(res.body.paymentLinkUrl).toBe('https://pay.example/1')
-    expect(res.body.requiresManualConfirmation).toBe(false)
+    expect(res.body.paymentMethod).toBe('CASH')
+    expect(res.body.requiresManualConfirmation).toBe(true)
+    expect(IremboPayService.createInvoice).not.toHaveBeenCalled()
   })
 })
 

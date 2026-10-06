@@ -107,7 +107,7 @@ export default function TermsAndConditions() {
             <section>
               <h2 className="text-2xl font-semibold text-imboni-blue mb-3">5. Payment Terms</h2>
               <p className="text-gray-700">
-                Payments are processed through our secure payment gateway (IremboPay). By using digital payment methods, 
+                Payments are processed through our secure payment gateway (InTouch). By using digital payment methods,
                 you authorize us to charge the transaction amount plus applicable convenience fees. Refunds are subject 
                 to our refund policy and may take 7-14 business days to process.
               </p>
@@ -222,7 +222,7 @@ export default function TermsAndConditions() {
             <section>
               <h2 className="text-2xl font-semibold text-imboni-blue mb-3">5. Modalités de Paiement</h2>
               <p className="text-gray-700">
-                Les paiements sont traités via notre passerelle sécurisée (IremboPay). En utilisant un moyen de paiement numérique,
+                Les paiements sont traités via notre passerelle sécurisée (InTouch). En utilisant un moyen de paiement numérique,
                 vous nous autorisez à prélever le montant de la transaction ainsi que les frais applicables. Les remboursements suivent
                 notre politique de remboursement et peuvent prendre 7 à 14 jours ouvrables.
               </p>
@@ -342,7 +342,7 @@ export default function TermsAndConditions() {
             <section>
               <h2 className="text-2xl font-semibold text-imboni-blue mb-3">5. Amabwiriza yo Kwishyura</h2>
               <p className="text-gray-700">
-                Kwishyura bikorwa binyuze mu rubuga rufite umutekano (IremboPay). Ukoresheje uburyo bwo kwishyura kuri sisitemu, 
+                Kwishyura bikorwa binyuze mu rubuga rufite umutekano (InTouch). Ukoresheje uburyo bwo kwishyura kuri sisitemu, 
                 uduha uburenganzira bwo gukurikirana amafaranga hamwe n'amafaranga ya serivisi. Gusubiza amafaranga bikurikiza 
                 politiki yacu kandi bishobora gufata iminsi 7-14 y'akazi.
               </p>
