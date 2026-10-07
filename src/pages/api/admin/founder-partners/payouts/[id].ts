@@ -57,6 +57,13 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
         },
       })
 
+      // G2-D.3: release the reversal offsets stamped onto this payout so the
+      // clawback debt nets against the next payout instead of disappearing.
+      await prisma.commissionReversal.updateMany({
+        where: { offsetByPayoutId: id },
+        data: { offsetByPayoutId: null, offsetAt: null },
+      })
+
       return res.status(200).json({ payout: updated })
     }
 

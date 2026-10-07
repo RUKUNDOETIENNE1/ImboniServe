@@ -103,21 +103,27 @@ describe('OEC-001F Business Operations Excellence Remediation', () => {
   })
 
   describe('Operational Integrity — Payment & Refund', () => {
+    // G2-D.3: refunds.ts delegates to the canonical RefundService — the
+    // financial mechanics now live in src/lib/services/refund.service.ts.
     const refundApi = readFile(path.join(apiDir, 'payments', 'refunds.ts'))
+    const refundService = readFile(
+      path.resolve(apiDir, '../../lib/services/refund.service.ts')
+    )
 
     it('refund should update payment transaction status', () => {
-      expect(refundApi).toContain('REFUNDED')
-      expect(refundApi).toContain('paymentTransaction.update')
+      expect(refundApi).toContain('RefundService')
+      expect(refundService).toContain('REFUNDED')
+      expect(refundService).toContain('paymentTransaction.update')
     })
 
     it('refund should update sale payment status', () => {
-      expect(refundApi).toContain('sale.update')
-      expect(refundApi).toContain("paymentStatus: 'REFUNDED'")
+      expect(refundService).toContain('sale.update')
+      expect(refundService).toContain("paymentStatus: 'REFUNDED'")
     })
 
     it('refund should log billing event', () => {
-      expect(refundApi).toContain('ensurePaymentLedgerEvent')
-      expect(refundApi).toContain('REFUNDED')
+      expect(refundService).toContain('logBillingEvent')
+      expect(refundService).toContain('PAYMENT_REFUNDED')
     })
 
     it('refund should create audit log', () => {
@@ -126,7 +132,7 @@ describe('OEC-001F Business Operations Excellence Remediation', () => {
     })
 
     it('refund should validate transaction status', () => {
-      expect(refundApi).toContain('SUCCESS')
+      expect(refundService).toContain("tx.status !== 'SUCCESS'")
       expect(refundApi).toContain('ALREADY_REFUNDED')
     })
 

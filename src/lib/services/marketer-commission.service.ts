@@ -308,7 +308,7 @@ export class MarketerCommissionService {
    * Get commission stats for a marketer
    */
   static async getCommissionStats(marketerId: string) {
-    const [total, pending, validated, paid] = await Promise.all([
+    const [total, pending, validated, paid, reversed] = await Promise.all([
       prisma.marketerCommission.aggregate({
         where: { marketerId },
         _sum: { amountCents: true },
@@ -328,8 +328,16 @@ export class MarketerCommissionService {
         where: { marketerId, status: 'PAID' },
         _sum: { amountCents: true },
         _count: true
+      }),
+      // G2-D.3: clawback totals net against outstanding economics
+      prisma.commissionReversal.aggregate({
+        where: { sourceType: 'MARKETER', beneficiaryId: marketerId },
+        _sum: { amountCents: true },
+        _count: true
       })
     ]);
+
+    const reversedCents = reversed._sum.amountCents || 0;
 
     return {
       total: {
@@ -347,6 +355,13 @@ export class MarketerCommissionService {
       paid: {
         amountCents: paid._sum.amountCents || 0,
         count: paid._count
+      },
+      reversed: {
+        amountCents: reversedCents,
+        count: reversed._count
+      },
+      net: {
+        totalCents: (total._sum.amountCents || 0) - reversedCents
       }
     };
   }

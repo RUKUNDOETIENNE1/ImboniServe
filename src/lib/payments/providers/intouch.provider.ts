@@ -320,6 +320,11 @@ export class InTouchProvider implements IPaymentProvider {
       case 'cancelled':
       case 'canceled':
         return TransactionStatus.CANCELLED
+      case 'refunded':
+      case 'refund':
+      case 'reversed':
+      case 'reversal':
+        return TransactionStatus.REFUNDED
       default:
         console.warn(`[InTouch] Unknown status: ${intouchStatus}`)
         return TransactionStatus.PENDING

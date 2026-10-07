@@ -40,7 +40,9 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       // ─── Revenue Summary (from FinancialLedgerEntry per system rules) ───
       const [
         ledgerRevenue,
+        ledgerRefunds,
         ledgerRevenueLastMonth,
+        ledgerRefundsLastMonth,
         commissionSummary,
         totalLiability,
         pendingPayouts,
@@ -58,11 +60,32 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
           _sum: { amountCents: true, netAmountCents: true },
           _count: true,
         }),
+        // G2-D.3: reversal entries net revenue — subtract refunded amounts
+        prisma.financialLedgerEntry.aggregate({
+          where: {
+            domain: 'SUBSCRIPTION',
+            eventType: 'PAYMENT_REFUNDED',
+            ...dateFilter,
+          },
+          _sum: { amountCents: true, netAmountCents: true },
+        }),
         // Last month revenue for trend
         prisma.financialLedgerEntry.aggregate({
           where: {
             domain: 'SUBSCRIPTION',
             eventType: { in: ['PAYMENT_SUCCESS', 'SUBSCRIPTION_CHARGE', 'SUBSCRIPTION_RENEWED'] },
+            occurredAt: {
+              gte: new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1),
+              lt: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
+            },
+          },
+          _sum: { amountCents: true },
+        }),
+        // G2-D.3: last-month refund reversals
+        prisma.financialLedgerEntry.aggregate({
+          where: {
+            domain: 'SUBSCRIPTION',
+            eventType: 'PAYMENT_REFUNDED',
             occurredAt: {
               gte: new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1),
               lt: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
@@ -93,8 +116,9 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
         }),
       ])
 
-      const totalRevenueCents = ledgerRevenue._sum.amountCents ?? 0
-      const lastMonthRevenueCents = ledgerRevenueLastMonth._sum.amountCents ?? 0
+      // G2-D.3: reversal-aware revenue — refunded amounts subtract from totals
+      const totalRevenueCents = (ledgerRevenue._sum.amountCents ?? 0) - (ledgerRefunds._sum.amountCents ?? 0)
+      const lastMonthRevenueCents = (ledgerRevenueLastMonth._sum.amountCents ?? 0) - (ledgerRefundsLastMonth._sum.amountCents ?? 0)
       const currentMonthRevenueCents = await prisma.financialLedgerEntry.aggregate({
         where: {
           domain: 'SUBSCRIPTION',
@@ -105,8 +129,20 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
         },
         _sum: { amountCents: true },
       })
+      const currentMonthRefundCents = await prisma.financialLedgerEntry.aggregate({
+        where: {
+          domain: 'SUBSCRIPTION',
+          eventType: 'PAYMENT_REFUNDED',
+          occurredAt: {
+            gte: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
+          },
+        },
+        _sum: { amountCents: true },
+      })
 
-      const mrrCents = Math.round(currentMonthRevenueCents._sum.amountCents ?? 0)
+      const mrrCents = Math.round(
+        (currentMonthRevenueCents._sum.amountCents ?? 0) - (currentMonthRefundCents._sum.amountCents ?? 0)
+      )
       const avgRevenuePerPartner = activePartnerCount > 0
         ? Math.round(totalRevenueCents / activePartnerCount)
         : 0
@@ -117,15 +153,21 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       const ledgerTrend = await prisma.financialLedgerEntry.findMany({
         where: {
           domain: 'SUBSCRIPTION',
-          eventType: { in: ['PAYMENT_SUCCESS', 'SUBSCRIPTION_CHARGE', 'SUBSCRIPTION_RENEWED'] },
+          eventType: { in: ['PAYMENT_SUCCESS', 'SUBSCRIPTION_CHARGE', 'SUBSCRIPTION_RENEWED', 'PAYMENT_REFUNDED'] },
           occurredAt: { gte: sixMonthsAgo },
         },
-        select: { amountCents: true, occurredAt: true },
+        select: { amountCents: true, occurredAt: true, eventType: true },
         orderBy: { occurredAt: 'asc' },
         take: 10000,
       })
 
-      const monthlyTrend = computeMonthlyTrend(ledgerTrend)
+      // Refund reversals contribute negatively to the trend line.
+      const monthlyTrend = computeMonthlyTrend(
+        ledgerTrend.map((e) => ({
+          amountCents: e.eventType === 'PAYMENT_REFUNDED' ? -e.amountCents : e.amountCents,
+          occurredAt: e.occurredAt,
+        }))
+      )
 
       // ─── Commission Ledger ────────────────────────────────────────
       const commissions = await prisma.partnershipCommission.findMany({
@@ -541,6 +583,7 @@ function computeForecast(params: {
 async function computeReconciliation() {
   const [
     totalRevenue,
+    totalRefunds,
     totalCommissionsPaid,
     totalPayoutsPaid,
     approvedUnpaidCommissions,
@@ -550,6 +593,10 @@ async function computeReconciliation() {
   ] = await Promise.all([
     prisma.financialLedgerEntry.aggregate({
       where: { domain: 'SUBSCRIPTION', eventType: { in: ['PAYMENT_SUCCESS', 'SUBSCRIPTION_CHARGE'] } },
+      _sum: { amountCents: true },
+    }),
+    prisma.financialLedgerEntry.aggregate({
+      where: { domain: 'SUBSCRIPTION', eventType: 'PAYMENT_REFUNDED' },
       _sum: { amountCents: true },
     }),
     prisma.partnershipCommission.aggregate({
@@ -637,7 +684,10 @@ async function computeReconciliation() {
   }
 
   return {
-    revenue: { totalCents: totalRevenue._sum.amountCents ?? 0 },
+    revenue: {
+      // G2-D.3: net of refund reversals
+      totalCents: (totalRevenue._sum.amountCents ?? 0) - (totalRefunds._sum.amountCents ?? 0),
+    },
     commissionsPaid: { totalCents: commissionsPaidTotal, count: totalCommissionsPaid._count },
     payoutsPaid: { totalCents: payoutsPaidTotal, count: totalPayoutsPaid._count },
     approvedUnpaid: approvedUnpaidCommissions,

@@ -1470,6 +1470,8 @@ model PaymentTransaction {
   reservation              Reservation?
   settlementLinks          SettlementTransactionLink[]
   exchangeRateSnapshot     CurrencyExchangeRate?    @relation(fields: [exchangeRateSnapshotId], references: [id])
+  refundedAmountCents      Int                      @default(0)
+  refunds                  PaymentRefund[]
 
   @@index([businessId])
   @@index([invoiceNumber])
@@ -6560,4 +6562,62 @@ enum GuardianMode {
   OFF
   SHADOW
   ASSIST
+}
+
+enum PaymentRefundStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+enum CommissionReversalSourceType {
+  FOUNDER
+  MARKETER
+  AFFILIATE
+}
+
+// G2-D.3: append-only refund record. One row per refund attempt against a
+// PaymentTransaction; refundReference is the replay-dedupe invariant.
+model PaymentRefund {
+  id                     String              @id @default(cuid())
+  createdAt              DateTime            @default(now())
+  updatedAt              DateTime            @updatedAt
+  paymentTransactionId   String
+  businessId             String
+  refundReference        String              @unique
+  amountCents            Int
+  reason                 String?
+  status                 PaymentRefundStatus @default(PENDING)
+  gatewayRefundReference String?
+  paymentTransaction     PaymentTransaction  @relation(fields: [paymentTransactionId], references: [id], onDelete: Cascade)
+  reversals              CommissionReversal[]
+
+  @@index([paymentTransactionId])
+  @@index([businessId])
+}
+
+// G2-D.3: append-only commission clawback. The original commission row is
+// never rewritten; the net position = commission.amountCents - SUM(reversals).
+// beneficiaryId denormalizes the commission owner (partnerId / marketerId /
+// affiliate userId) so per-beneficiary netting is a single aggregate.
+model CommissionReversal {
+  id                   String                        @id @default(cuid())
+  createdAt            DateTime                      @default(now())
+  paymentRefundId      String
+  paymentTransactionId String
+  businessId           String
+  sourceType           CommissionReversalSourceType
+  sourceId             String
+  beneficiaryId        String
+  amountCents          Int
+  // Negative-forward settlement: set once the reversal has been netted
+  // against a payout; NULL means the clawback is still outstanding.
+  offsetByPayoutId     String?
+  offsetAt             DateTime?
+  paymentRefund        PaymentRefund                 @relation(fields: [paymentRefundId], references: [id], onDelete: Cascade)
+
+  @@unique([paymentRefundId, sourceType, sourceId])
+  @@index([paymentTransactionId])
+  @@index([businessId])
+  @@index([sourceType, beneficiaryId])
 }

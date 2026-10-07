@@ -124,12 +124,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(200).json({ message: 'Transaction not found' })
     }
 
-    // Check for duplicate webhook (idempotency)
-    if (transaction.webhookVerified && transaction.status === PaymentTransactionStatus.SUCCESS) {
-      console.log('[InTouch Webhook] Duplicate webhook ignored:', transaction.id)
-      return res.status(200).json({ message: 'Already processed' })
-    }
-
     // Map provider status to internal status
     const mappedStatus: PaymentTransactionStatus =
       webhookPayload.status === TransactionStatus.SUCCESS
@@ -141,6 +135,54 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         : webhookPayload.status === TransactionStatus.REFUNDED
         ? PaymentTransactionStatus.REFUNDED
         : PaymentTransactionStatus.FAILED
+
+    // Check for duplicate webhook (idempotency). Only a repeated SUCCESS on a
+    // verified-successful transaction is a no-op; a REFUNDED notification on a
+    // successful transaction is new information and must reach refund handling.
+    if (
+      transaction.webhookVerified &&
+      transaction.status === PaymentTransactionStatus.SUCCESS &&
+      mappedStatus === PaymentTransactionStatus.SUCCESS
+    ) {
+      console.log('[InTouch Webhook] Duplicate webhook ignored:', transaction.id)
+      return res.status(200).json({ message: 'Already processed' })
+    }
+
+    // G2-D.3: REFUNDED is a terminal financial state. A stale/replayed
+    // non-REFUNDED webhook (e.g. a delayed SUCCESS delivered after a refund)
+    // must never resurrect a refunded payment or its sale.
+    if (
+      transaction.status === PaymentTransactionStatus.REFUNDED &&
+      mappedStatus !== PaymentTransactionStatus.REFUNDED
+    ) {
+      console.log('[InTouch Webhook] Ignoring stale status on refunded transaction:', {
+        id: transaction.id,
+        incoming: mappedStatus,
+      })
+      return res.status(200).json({ message: 'Transaction already refunded; stale status ignored' })
+    }
+
+    // G2-D.3: a provider-confirmed refund notification routes through the
+    // canonical RefundService (append-only PaymentRefund + ledger reversal +
+    // commission clawback). Never call the provider again from here.
+    if (mappedStatus === PaymentTransactionStatus.REFUNDED) {
+      try {
+        const { RefundService } = await import('@/lib/services/refund.service')
+        const raw = webhookPayload.rawPayload as any
+        const providerRefundRef =
+          raw?.refundtransactionid ?? raw?.refundtxid ?? raw?.refundid ?? raw?.transactionid
+        await RefundService.processRefund({
+          paymentTransactionId: transaction.id,
+          reason: 'Provider refund notification',
+          refundReference: `WHREF-${transaction.id}-${providerRefundRef ?? 'full'}`,
+          gatewayRefundReference: providerRefundRef != null ? String(providerRefundRef) : undefined,
+          providerConfirmed: true,
+        })
+      } catch (e) {
+        console.error('[InTouch Webhook] Refund processing failed:', e)
+      }
+      return res.status(200).json({ received: true })
+    }
 
     // Use the validated signature captured earlier (if present)
     const signatureToStore = intouchSignature
@@ -293,8 +335,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           ? BillingEventType.PAYMENT_SUCCESS
           : mappedStatus === PaymentTransactionStatus.CANCELLED
           ? BillingEventType.PAYMENT_CANCELLED
-          : mappedStatus === PaymentTransactionStatus.REFUNDED
-          ? BillingEventType.PAYMENT_REFUNDED
           : mappedStatus === PaymentTransactionStatus.PROCESSING
           ? BillingEventType.PAYMENT_PROCESSING
           : BillingEventType.PAYMENT_FAILED
@@ -411,8 +451,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           ? 'PENDING'
           : mappedStatus === PaymentTransactionStatus.CANCELLED
           ? 'CANCELLED'
-          : mappedStatus === PaymentTransactionStatus.REFUNDED
-          ? 'REFUNDED'
           : 'FAILED'
 
       await prisma.marketplaceOrder.update({

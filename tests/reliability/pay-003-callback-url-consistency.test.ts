@@ -81,14 +81,14 @@ describe('PAY-003: INTOUCH_CALLBACK_URL consistency across payment paths', () =>
 describe('PAY-003: refund success code defect (P0 — documented, not yet fixed)', () => {
   const srcRoot = path.resolve(__dirname, '../../src')
 
-  it('refunds.ts currently compares deposit success to "200" instead of documented "2001"', () => {
+  it('refund success check uses the documented "2001" code (fixed in G2-D.3)', () => {
+    // G2-D.3 moved the provider comparison into RefundService and fixed the
+    // documented defect: '2001' ("Transaction Successful for Deposit
+    // Transaction", doc Section 4.7) is now accepted.
     const src = fs.readFileSync(
-      path.join(srcRoot, 'pages/api/payments/refunds.ts'),
+      path.join(srcRoot, 'lib/services/refund.service.ts'),
       'utf-8'
     )
-    // Documents the current broken state
-    expect(src).toMatch(/responsecode\s*===\s*'200'/)
-    // Confirms the documented correct code is NOT yet used
-    expect(src).not.toMatch(/responsecode\s*===\s*'2001'/)
+    expect(src).toMatch(/responsecode\s*!==?\s*'2001'/)
   })
 })
