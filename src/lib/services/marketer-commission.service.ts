@@ -24,6 +24,7 @@ export class MarketerCommissionService {
   static async createSignupBonus(params: {
     marketerId: string;
     businessId: string;
+    paymentTransactionId?: string;
     description?: string;
   }) {
     // Check if signup bonus already exists
@@ -66,6 +67,7 @@ export class MarketerCommissionService {
       data: {
         marketerId: params.marketerId,
         businessId: params.businessId,
+        paymentTransactionId: params.paymentTransactionId ?? null,
         type: 'SIGNUP_BONUS',
         amountCents: bonusAmountCents,
         currency: business?.currency || 'RWF',
@@ -113,7 +115,7 @@ export class MarketerCommissionService {
   static async createRecurringCommission(params: {
     marketerId: string;
     businessId: string;
-    invoiceId: string;
+    paymentTransactionId: string;
     invoiceAmountCents: number;
     description?: string;
   }) {
@@ -164,7 +166,7 @@ export class MarketerCommissionService {
       data: {
         marketerId: params.marketerId,
         businessId: params.businessId,
-        invoiceId: params.invoiceId,
+        paymentTransactionId: params.paymentTransactionId,
         type: 'RECURRING_REVENUE',
         amountCents: commissionAmount,
         currency: business?.currency || 'RWF',
@@ -191,7 +193,7 @@ export class MarketerCommissionService {
       payload: {
         marketerId: params.marketerId,
         businessId: params.businessId,
-        invoiceId: params.invoiceId,
+        paymentTransactionId: params.paymentTransactionId,
         type: 'RECURRING_REVENUE',
         amountCents: commissionAmount,
         periodMonth

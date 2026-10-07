@@ -17,7 +17,7 @@ export class FounderCommissionService {
     amountCents: number
     currency?: string
   }) {
-    const { businessId, invoiceId, amountCents, currency } = params
+    const { businessId, invoiceId, paymentTransactionId, amountCents, currency } = params
 
     // If currency is not provided, fetch it from the business
     let resolvedCurrency = currency
@@ -90,6 +90,7 @@ export class FounderCommissionService {
         businessId,
         codeId: founderCode.id,
         invoiceId: invoiceId ?? null,
+        paymentTransactionId: paymentTransactionId ?? null,
         type: 'RECURRING_REVENUE',
         amountCents: commissionAmountCents,
         currency: resolvedCurrency,
@@ -125,6 +126,7 @@ export class FounderCommissionService {
             businessId,
             codeId: founderCode.id,
             invoiceId: invoiceId ?? null,
+            paymentTransactionId: paymentTransactionId ?? null,
             type: 'SIGNUP_BONUS',
             amountCents: agreementBonus,
             currency: resolvedCurrency,

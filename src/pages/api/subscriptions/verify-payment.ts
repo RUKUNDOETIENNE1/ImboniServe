@@ -11,6 +11,7 @@ import { PaymentProviderFactory } from '@/lib/payments/providers'
 import { PaymentProviderType, TransactionStatus, BillingCycle } from '@/lib/payments/types'
 import { PaymentTransactionStatus } from '@prisma/client'
 import { SubscriptionEngine } from '@/lib/payments/subscription.engine'
+import { CommissionAccrualService } from '@/lib/services/commission-accrual.service'
 import { logBillingEvent } from '@/lib/services/billing-ledger.service'
 import { BillingEventType } from '@prisma/client'
 import { ensurePaymentLedgerEvent } from '@/lib/services/payment-ledger-events.service'
@@ -59,8 +60,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(403).json({ error: 'Forbidden' })
     }
 
-    // If already completed, return success
+    // If already completed, return success — but first close the
+    // accrual gap: if the webhook processed the payment but commission
+    // accrual failed (or raced), this call is the idempotent self-heal.
     if (transaction.status === PaymentTransactionStatus.SUCCESS) {
+      if (transaction.subscriptionId && transaction.gateway === 'INTOUCH') {
+        try {
+          await CommissionAccrualService.accrueForPayment(transaction.id)
+        } catch (accrualError) {
+          console.error('[Subscription Payment] Commission accrual failed:', accrualError)
+        }
+      }
       return res.status(200).json({
         success: true,
         status: PaymentTransactionStatus.SUCCESS,
@@ -165,6 +175,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         eventType: BillingEventType.SUBSCRIPTION_ACTIVATED,
         metadata: { planId, billingCycle },
       })
+
+      // Commission accrual — money follows the activated subscription.
+      // Idempotent; a webhook that already accrued is a no-op here.
+      if (transaction.gateway === 'INTOUCH' && activationResult.subscription?.id) {
+        try {
+          await CommissionAccrualService.accrueForPayment(transaction.id)
+        } catch (accrualError) {
+          console.error('[Subscription Payment] Commission accrual failed:', accrualError)
+        }
+      }
 
       return res.status(200).json({
         success: true,

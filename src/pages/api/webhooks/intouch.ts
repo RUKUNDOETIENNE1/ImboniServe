@@ -9,6 +9,7 @@ import { InTouchProvider } from '@/lib/payments/providers/intouch.provider'
 import { TransactionStatus, BillingCycle } from '@/lib/payments/types'
 import { PaymentTransactionStatus, BillingEventType } from '@prisma/client'
 import { SubscriptionEngine } from '@/lib/payments/subscription.engine'
+import { CommissionAccrualService } from '@/lib/services/commission-accrual.service'
 import { logBillingEvent } from '@/lib/services/billing-ledger.service'
 import { counter } from '@/lib/observability/metrics'
 import { AlertDeliveryService } from '@/lib/services/alert-delivery.service'
@@ -352,6 +353,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     // If payment successful and subscription not yet activated, try subscription activation
+    let activatedSubscriptionId: string | null = null
     if (mappedStatus === PaymentTransactionStatus.SUCCESS && !transaction.subscriptionId) {
       const planId = rawRequest?.planId
       const billingCycle = rawRequest?.billingCycle || BillingCycle.MONTHLY
@@ -367,7 +369,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         })
 
         if (activationResult.success) {
-          console.log('[InTouch Webhook] Subscription activated:', activationResult.subscription?.id)
+          activatedSubscriptionId = activationResult.subscription?.id ?? null
+          console.log('[InTouch Webhook] Subscription activated:', activatedSubscriptionId)
           await logBillingEvent({
             businessId: transaction.businessId,
             subscriptionId: activationResult.subscription?.id,
@@ -378,6 +381,24 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         } else {
           console.error('[InTouch Webhook] Subscription activation failed:', activationResult.error)
         }
+      }
+    }
+
+    // Commission accrual (G2-D.2): money follows the activated
+    // subscription. Only fires on SUCCESS with a resolved subscriptionId.
+    // CommissionAccrualService is idempotent — DB unique constraints make
+    // replays/races safe — and failures never fail the payment path.
+    if (
+      mappedStatus === PaymentTransactionStatus.SUCCESS &&
+      (transaction.subscriptionId || activatedSubscriptionId)
+    ) {
+      try {
+        const accrual = await CommissionAccrualService.accrueForPayment(transaction.id)
+        if (accrual.eligible && accrual.accrued.length > 0) {
+          console.log('[InTouch Webhook] Commissions accrued:', accrual.accrued)
+        }
+      } catch (accrualError) {
+        console.error('[InTouch Webhook] Commission accrual failed:', accrualError)
       }
     }
 

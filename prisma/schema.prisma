@@ -1458,6 +1458,8 @@ model PaymentTransaction {
   paymentProvider          PaymentProvider?
   status                   PaymentTransactionStatus
   affiliateCommissionsNew  AffiliateCommissionNew[]
+  founderCommissions       FounderCommission[]
+  marketerCommissions      MarketerCommission[]
   billingEvents            BillingEvent[]
   business                 Business                 @relation(fields: [businessId], references: [id], onDelete: Cascade)
   subscription             Subscription?            @relation(fields: [subscriptionId], references: [id])
@@ -1506,6 +1508,8 @@ model AffiliateCommissionNew {
   paymentTransaction    PaymentTransaction @relation(fields: [paymentTransactionId], references: [id])
   subscription          Subscription       @relation(fields: [subscriptionId], references: [id])
 
+  // One payment → at most one commission of each type (G2-D.2).
+  @@unique([paymentTransactionId, commissionType])
   @@index([affiliateId])
   @@index([businessId])
   @@index([status])
@@ -3937,6 +3941,12 @@ model MarketerCommission {
   businessId String // Which business generated this (read-only reference)
   invoiceId  String? // Optional link to Invoice (read-only reference)
 
+  // Canonical payment linkage (G2-D.2). Nullable for legacy rows;
+  // uniqueness enforced with type so one payment can hold at most one
+  // commission of each type.
+  paymentTransactionId String?
+  paymentTransaction   PaymentTransaction? @relation(fields: [paymentTransactionId], references: [id])
+
   // Commission details
   type        MarketerCommissionType
   amountCents Int
@@ -3953,6 +3963,7 @@ model MarketerCommission {
   periodMonth Int? // For recurring (1-12)
   description String?
 
+  @@unique([paymentTransactionId, type])
   @@index([marketerId, status])
   @@index([businessId])
   @@index([status])
@@ -5579,6 +5590,12 @@ model FounderCommission {
   codeId       String?
   invoiceId    String?
 
+  // Canonical payment linkage (G2-D.2). Nullable for legacy rows;
+  // uniqueness enforced with type so one payment can hold at most one
+  // commission of each type.
+  paymentTransactionId String?
+  paymentTransaction   PaymentTransaction? @relation(fields: [paymentTransactionId], references: [id])
+
   type         FounderCommissionType
   amountCents  Int
   currency     String                  @default("RWF")
@@ -5594,6 +5611,7 @@ model FounderCommission {
 
   partner      FounderPartner          @relation(fields: [partnerId], references: [id], onDelete: Cascade)
 
+  @@unique([paymentTransactionId, type])
   @@index([partnerId, status])
   @@index([businessId])
   @@index([status])

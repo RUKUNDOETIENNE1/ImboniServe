@@ -363,6 +363,7 @@ async function createMarketerCommissions(transaction: any) {
       await MarketerCommissionService.createSignupBonus({
         marketerId,
         businessId,
+        paymentTransactionId: transaction.id,
         description: 'Signup bonus for first referred payment',
       })
     }
@@ -371,7 +372,7 @@ async function createMarketerCommissions(transaction: any) {
     await MarketerCommissionService.createRecurringCommission({
       marketerId,
       businessId,
-      invoiceId: transaction.id,
+      paymentTransactionId: transaction.id,
       invoiceAmountCents: amountCents,
     })
 
