@@ -392,9 +392,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
     }
 
-    // If payment successful and subscription not yet activated, try subscription activation
+    // If payment successful, run canonical subscription activation.
+    // G2-D.4: the engine enforces coverage + the atomic single-activation
+    // claim internally — no reliance on this stale transaction snapshot's
+    // subscriptionId. Insufficient coverage → logged, no subscription, no
+    // commission (accrual gate below stays closed).
     let activatedSubscriptionId: string | null = null
-    if (mappedStatus === PaymentTransactionStatus.SUCCESS && !transaction.subscriptionId) {
+    if (mappedStatus === PaymentTransactionStatus.SUCCESS) {
       const planId = rawRequest?.planId
       const billingCycle = rawRequest?.billingCycle || BillingCycle.MONTHLY
 
@@ -410,14 +414,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
         if (activationResult.success) {
           activatedSubscriptionId = activationResult.subscription?.id ?? null
-          console.log('[InTouch Webhook] Subscription activated:', activatedSubscriptionId)
-          await logBillingEvent({
-            businessId: transaction.businessId,
-            subscriptionId: activationResult.subscription?.id,
-            paymentTransactionId: transaction.id,
-            eventType: BillingEventType.SUBSCRIPTION_ACTIVATED,
-            metadata: { planId, billingCycle },
-          })
+          if (!activationResult.alreadyActivated) {
+            console.log('[InTouch Webhook] Subscription activated:', activatedSubscriptionId)
+            await logBillingEvent({
+              businessId: transaction.businessId,
+              subscriptionId: activationResult.subscription?.id,
+              paymentTransactionId: transaction.id,
+              eventType: BillingEventType.SUBSCRIPTION_ACTIVATED,
+              metadata: { planId, billingCycle },
+            })
+          }
         } else {
           console.error('[InTouch Webhook] Subscription activation failed:', activationResult.error)
         }

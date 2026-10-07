@@ -9,7 +9,8 @@ import { authOptions } from '../auth/[...nextauth]'
 import { prisma } from '@/lib/prisma'
 import { Prisma, PaymentGateway, PaymentMethod, PaymentTransactionStatus } from '@prisma/client'
 import { PaymentProviderFactory } from '@/lib/payments/providers'
-import { PaymentProviderType, PaymentMethodType } from '@/lib/payments/types'
+import { PaymentProviderType, PaymentMethodType, BillingCycle } from '@/lib/payments/types'
+import { SubscriptionEngine } from '@/lib/payments/subscription.engine'
 import { logBillingEvent } from '@/lib/services/billing-ledger.service'
 import { BillingEventType } from '@prisma/client'
 import { InvoiceNumberService } from '@/lib/services/invoice-number.service'
@@ -62,23 +63,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(400).json({ error: 'Plan not found or inactive' })
     }
 
-    // Calculate amount based on billing cycle
-    let amountCents = plan.priceCents
-    if (billingCycle === 'ANNUAL' && plan.annualPriceCents) {
-      amountCents = plan.annualPriceCents
-    } else if (billingCycle === 'QUARTERLY') {
-      amountCents = plan.priceCents * 3
-    } else if (billingCycle === 'SEMI_ANNUAL') {
-      amountCents = plan.priceCents * 6
-    }
-
-    // Founding Hospitality Business Program — apply lifetime discount
-    let foundingDiscountApplied = false
-    if (business.isFoundingMember) {
-      const discountPercent = business.foundingDiscountPercent || 50
-      amountCents = Math.round(amountCents * (1 - discountPercent / 100))
-      foundingDiscountApplied = true
-    }
+    // G2-D.4: single canonical subscription pricing (same computation the
+    // activation engine uses for the coverage check).
+    const amountCents = SubscriptionEngine.computeSubscriptionPriceCents(
+      plan,
+      billingCycle as BillingCycle,
+      business
+    )
+    const foundingDiscountApplied = !!business.isFoundingMember
 
     // Route to appropriate provider based on payment method
     let providerType: PaymentProviderType

@@ -22,92 +22,139 @@ export class SubscriptionEngine {
     const { businessId, planId, paymentTransactionId, startDate, billingCycle } = request
 
     try {
-      // Verify payment transaction exists and is successful
-      const transaction = await prisma.paymentTransaction.findUnique({
-        where: { id: paymentTransactionId },
-        include: { business: true },
+      // G2-D.4: validation + coverage + activation claim run atomically.
+      // The conditional updateMany on subscriptionId IS NULL is the
+      // single-activation invariant — a concurrent loser re-reads the
+      // winner's subscription instead of creating an orphan.
+      const outcome = await prisma.$transaction(async (trx) => {
+        const transaction = await trx.paymentTransaction.findUnique({
+          where: { id: paymentTransactionId },
+        })
+
+        if (!transaction) {
+          throw new Error('Payment transaction not found')
+        }
+        if (transaction.businessId !== businessId) {
+          throw new Error('Payment transaction does not belong to this business')
+        }
+        // REFUNDED is terminal (D.3); never activate against it.
+        if (transaction.status === PaymentTransactionStatus.REFUNDED) {
+          return { rejected: 'payment_refunded' as const }
+        }
+        if (transaction.status !== PaymentTransactionStatus.SUCCESS) {
+          return { rejected: 'payment_not_successful' as const }
+        }
+
+        // Already activated (idempotent replay): return the linked subscription.
+        if (transaction.subscriptionId) {
+          const existing = await trx.subscription.findUnique({
+            where: { id: transaction.subscriptionId },
+          })
+          if (existing) return { subscription: existing, alreadyActivated: true as const }
+        }
+
+        const plan = await trx.plan.findUnique({ where: { id: planId } })
+        if (!plan || !plan.isActive) {
+          return { rejected: 'plan_not_found' as const }
+        }
+
+        const business = await trx.business.findUnique({ where: { id: businessId } })
+
+        // G2-D.4 coverage invariant: net-paid must cover the server-derived
+        // required amount — never the amount paid redefining the price.
+        const requiredCents = this.computeSubscriptionPriceCents(plan, billingCycle, business)
+        const netPaidCents = transaction.amountCents - transaction.refundedAmountCents
+        if (netPaidCents < requiredCents) {
+          return { rejected: 'insufficient_coverage' as const, requiredCents, netPaidCents }
+        }
+
+        // Calculate subscription dates
+        const start = startDate || new Date()
+        const { endDate, nextBillingDate } = this.calculateSubscriptionDates(start, billingCycle)
+
+        const subscription = await trx.subscription.create({
+          data: {
+            businessId,
+            planId,
+            status: SubscriptionStatus.ACTIVE,
+            amountCents: requiredCents,
+            currency: transaction.currency,
+            paymentMethod: transaction.paymentMethod,
+            paymentReference: transaction.transactionId,
+            startDate: start,
+            endDate,
+            nextBillingDate,
+            isAutoRenew: true,
+          },
+        })
+
+        // Atomic claim: exactly one execution links this payment.
+        const claim = await trx.paymentTransaction.updateMany({
+          where: { id: paymentTransactionId, subscriptionId: null },
+          data: { subscriptionId: subscription.id },
+        })
+        if (claim.count === 0) {
+          throw new ActivationLostError()
+        }
+
+        // Update business plan
+        await trx.business.update({
+          where: { id: businessId },
+          data: { planId },
+        })
+
+        return { subscription, alreadyActivated: false as const, requiredCents }
       })
 
-      if (!transaction) {
-        throw new Error('Payment transaction not found')
+      if ('rejected' in outcome) {
+        return {
+          success: false,
+          error: outcome.rejected,
+          ...('requiredCents' in outcome ? { requiredCents: outcome.requiredCents, netPaidCents: outcome.netPaidCents } : {}),
+        }
       }
-
-      if (transaction.status !== PaymentTransactionStatus.SUCCESS) {
-        throw new Error('Payment transaction not completed')
-      }
-
-      if (transaction.businessId !== businessId) {
-        throw new Error('Payment transaction does not belong to this business')
-      }
-
-      // Get plan details
-      const plan = await prisma.plan.findUnique({
-        where: { id: planId },
-      })
-
-      if (!plan || !plan.isActive) {
-        throw new Error('Plan not found or inactive')
-      }
-
-      // Calculate subscription dates
-      const start = startDate || new Date()
-      const { endDate, nextBillingDate } = this.calculateSubscriptionDates(start, billingCycle)
-
-      // Create subscription
-      const subscription = await prisma.subscription.create({
-        data: {
-          businessId,
-          planId,
-          status: SubscriptionStatus.ACTIVE,
-          amountCents: transaction.amountCents,
-          currency: transaction.currency,
-          paymentMethod: transaction.paymentMethod,
-          paymentReference: transaction.transactionId,
-          startDate: start,
-          endDate,
-          nextBillingDate,
-          isAutoRenew: true,
-        },
-      })
-
-      // Link transaction to subscription
-      await prisma.paymentTransaction.update({
-        where: { id: paymentTransactionId },
-        data: { subscriptionId: subscription.id },
-      })
-
-      // Update business plan
-      await prisma.business.update({
-        where: { id: businessId },
-        data: { planId },
-      })
 
       // Log audit event
-      await this.logAuditEvent({
-        eventType: AuditEventType.SUBSCRIPTION_CREATED,
-        businessId,
-        subscriptionId: subscription.id,
-        transactionId: paymentTransactionId,
-        metadata: {
-          planId,
-          billingCycle,
-          amountCents: transaction.amountCents,
-        },
-        timestamp: new Date(),
-      })
+      if (!outcome.alreadyActivated) {
+        await this.logAuditEvent({
+          eventType: AuditEventType.SUBSCRIPTION_CREATED,
+          businessId,
+          subscriptionId: outcome.subscription.id,
+          transactionId: paymentTransactionId,
+          metadata: {
+            planId,
+            billingCycle,
+            amountCents: (outcome as any).requiredCents,
+          },
+          timestamp: new Date(),
+        })
 
-      console.log('[SubscriptionEngine] Subscription activated:', {
-        subscriptionId: subscription.id,
-        businessId,
-        planId,
-        endDate,
-      })
+        console.log('[SubscriptionEngine] Subscription activated:', {
+          subscriptionId: outcome.subscription.id,
+          businessId,
+          planId,
+        })
+      }
 
       return {
         success: true,
-        subscription,
+        subscription: outcome.subscription,
+        alreadyActivated: outcome.alreadyActivated,
       }
     } catch (error: any) {
+      // A concurrent activation won the claim — converge on its subscription.
+      if (error instanceof ActivationLostError) {
+        const winner = await prisma.paymentTransaction.findUnique({
+          where: { id: paymentTransactionId },
+          select: { subscriptionId: true },
+        })
+        const subscription = winner?.subscriptionId
+          ? await prisma.subscription.findUnique({ where: { id: winner.subscriptionId } })
+          : null
+        if (subscription) {
+          return { success: true, subscription, alreadyActivated: true }
+        }
+      }
       console.error('[SubscriptionEngine] Activation error:', error)
       return {
         success: false,
@@ -399,6 +446,32 @@ export class SubscriptionEngine {
   /**
    * Calculate subscription end date and next billing date
    */
+  /**
+   * G2-D.4: canonical server-side subscription price — the same computation
+   * used at payment initiation (plan price × billing-cycle multiplier −
+   * founding member discount). Shared by initiate-payment and activation so
+   * the required amount can never drift between the two.
+   */
+  static computeSubscriptionPriceCents(
+    plan: { priceCents: number; annualPriceCents: number | null },
+    billingCycle: BillingCycle,
+    business?: { isFoundingMember: boolean; foundingDiscountPercent: number | null } | null
+  ): number {
+    let amountCents = plan.priceCents
+    if (billingCycle === BillingCycle.ANNUAL && plan.annualPriceCents) {
+      amountCents = plan.annualPriceCents
+    } else if (billingCycle === BillingCycle.QUARTERLY) {
+      amountCents = plan.priceCents * 3
+    } else if (billingCycle === BillingCycle.SEMI_ANNUAL) {
+      amountCents = plan.priceCents * 6
+    }
+    if (business?.isFoundingMember) {
+      const discountPercent = business.foundingDiscountPercent || 50
+      amountCents = Math.round(amountCents * (1 - discountPercent / 100))
+    }
+    return amountCents
+  }
+
   private static calculateSubscriptionDates(startDate: Date, cycle: BillingCycle) {
     const start = new Date(startDate)
     const endDate = new Date(start)
@@ -475,3 +548,5 @@ export class SubscriptionEngine {
     }
   }
 }
+
+class ActivationLostError extends Error {}
