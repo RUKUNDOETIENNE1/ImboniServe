@@ -22,6 +22,8 @@ export class ProfessionalMarketerService {
     userId?: string;
     onboardedBy?: string;
     notes?: string;
+    commissionRatePercent?: number;
+    signupBonusCents?: number;
   }) {
     // Generate unique referral code
     const referralCode = `MKT-${nanoid(10).toUpperCase()}`;
@@ -36,6 +38,9 @@ export class ProfessionalMarketerService {
         onboardedBy: params.onboardedBy,
         notes: params.notes,
         status: 'ACTIVE',
+        // Negotiated commission terms (null = program defaults)
+        commissionRatePercent: params.commissionRatePercent ?? null,
+        signupBonusCents: params.signupBonusCents ?? null,
         // Create wallet automatically
         wallet: {
           create: {

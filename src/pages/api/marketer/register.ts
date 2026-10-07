@@ -9,7 +9,10 @@ const registerSchema = z.object({
   name: z.string().min(2).max(100),
   email: z.string().email(),
   phone: z.string().min(10),
-  notes: z.string().optional()
+  notes: z.string().optional(),
+  // Negotiated commission terms (optional — program defaults apply when absent)
+  commissionRatePercent: z.number().positive().max(100).optional(),
+  signupBonusCents: z.number().int().nonnegative().optional()
 });
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -40,7 +43,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       phone: body.phone,
       userId: session.user?.id,
       onboardedBy: session.user?.id,
-      notes: body.notes
+      notes: body.notes,
+      commissionRatePercent: body.commissionRatePercent,
+      signupBonusCents: body.signupBonusCents
     });
 
     logger.info('Marketer registered via API', {

@@ -9,6 +9,7 @@ import { BillingEventType } from '@prisma/client'
 import { PaymentCompletionService } from '@/lib/services/payment-completion.service'
 import { FounderCommissionService } from '@/lib/services/founder-commission.service'
 import { MarketerCommissionService } from '@/lib/services/marketer-commission.service'
+import { CommissionRateService } from '@/lib/services/commission-rate.service'
 
 export const config = {
   api: {
@@ -227,9 +228,11 @@ async function createAffiliateCommissions(transaction: any) {
     // 14-day lock period
     const lockUntil = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000)
 
-    // Create recurring commission if under 12-invoice cap
+    // Create recurring commission if under 12-invoice cap.
+    // Rate comes from the affiliate's configured commissionRatePercent
+    // (canonical negotiated source), not a hardcoded constant.
     if (paidRecurringCount < 12) {
-      const commissionRate = 0.15
+      const commissionRate = CommissionRateService.resolveAffiliateRateFraction(affiliate)
       const baseAmountCents = transaction.exVatAmountCents
       const commissionAmountCents = Math.round(baseAmountCents * commissionRate)
       

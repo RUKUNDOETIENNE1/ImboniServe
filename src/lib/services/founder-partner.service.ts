@@ -125,6 +125,64 @@ export class FounderPartnerService {
       })
     }
 
+    // Persist the negotiated rate so it actually reaches commission
+    // calculation (previously accepted but silently discarded).
+    // Canonical store: PartnershipAgreement on the linked Partnership;
+    // legacy PartnerAgreement bridge for partners without one.
+    if (typeof params.commissionRatePercent === 'number' && params.commissionRatePercent > 0) {
+      const partnerFull = await prisma.founderPartner.findUnique({
+        where: { id: params.partnerId },
+        select: { id: true, partnershipId: true },
+      })
+
+      if (partnerFull?.partnershipId) {
+        const agreement = await prisma.partnershipAgreement.findFirst({
+          where: {
+            partnershipId: partnerFull.partnershipId,
+            status: { in: ['ACTIVE', 'SIGNED', 'SENT', 'DRAFT'] },
+          },
+          orderBy: { createdAt: 'desc' },
+        })
+        if (agreement) {
+          await prisma.partnershipAgreement.update({
+            where: { id: agreement.id },
+            data: {
+              terms: {
+                ...((agreement.terms as any) ?? {}),
+                commissionRatePercent: params.commissionRatePercent,
+              },
+            },
+          })
+        } else {
+          await prisma.partnershipAgreement.create({
+            data: {
+              partnershipId: partnerFull.partnershipId,
+              version: '1.0',
+              status: 'ACTIVE',
+              terms: { commissionRatePercent: params.commissionRatePercent },
+              effectiveAt: new Date(),
+            },
+          })
+        }
+      } else {
+        await prisma.partnerAgreement.upsert({
+          where: { partnerId: params.partnerId },
+          update: {
+            terms: { commissionRatePercent: params.commissionRatePercent },
+            status: 'ACTIVE',
+            effectiveAt: new Date(),
+          },
+          create: {
+            partnerId: params.partnerId,
+            version: '1.0',
+            status: 'ACTIVE',
+            terms: { commissionRatePercent: params.commissionRatePercent },
+            effectiveAt: new Date(),
+          },
+        })
+      }
+    }
+
     await PartnershipEventService.emit({
       type: 'PARTNER_APPROVED',
       entityType: 'partner',

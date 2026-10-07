@@ -2,10 +2,10 @@ import { prisma } from '@/lib/prisma'
 import { logger } from '@/lib/logger'
 import { PartnershipEventService } from './partnership-event.service'
 import { FounderCommissionStatus } from '@prisma/client'
+import { CommissionRateService } from './commission-rate.service'
 
 const log = logger.child({ service: 'founder-commission' })
 
-const DEFAULT_COMMISSION_RATE = 15.0
 const MAX_RECURRING_MONTHS = 12
 const LOCK_PERIOD_DAYS = 7
 
@@ -54,14 +54,11 @@ export class FounderCommissionService {
       return null
     }
 
-    // Determine commission rate from agreement or default
-    const agreement = await prisma.partnerAgreement.findUnique({
-      where: { partnerId: partner.id },
-    })
-
-    const commissionRate = agreement?.terms
-      ? (agreement.terms as any)?.commissionRatePercent ?? DEFAULT_COMMISSION_RATE
-      : DEFAULT_COMMISSION_RATE
+    // Resolve the negotiated rate from the canonical agreement chain:
+    // PartnershipAgreement (canonical) → legacy PartnerAgreement →
+    // documented program default (CommissionRateService).
+    const resolvedTerms = await CommissionRateService.resolveFounderTerms(partner)
+    const commissionRate = resolvedTerms.ratePercent
 
     // Count existing recurring commissions for this business
     const existingCount = await prisma.founderCommission.count({
@@ -119,10 +116,7 @@ export class FounderCommissionService {
 
     // Create signup bonus on first payment
     if (isFirstPayment) {
-      const bonusAmountCents = 0 // Signup bonus is configurable per agreement; default 0 unless agreement specifies
-      const agreementBonus = agreement?.terms
-        ? (agreement.terms as any)?.signupBonusCents ?? 0
-        : 0
+      const agreementBonus = resolvedTerms.signupBonusCents
 
       if (agreementBonus > 0) {
         const bonus = await prisma.founderCommission.create({

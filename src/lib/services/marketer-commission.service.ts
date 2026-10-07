@@ -8,12 +8,10 @@ import { prisma } from '@/lib/prisma';
 import { logger } from '@/lib/logger';
 import { RevenueEventService } from './revenue-event.service';
 import { MarketerWalletService } from './marketer-wallet.service';
+import { CommissionRateService } from './commission-rate.service';
 
 const log = logger.child({ service: 'marketer-commission' });
 
-// Commission rates
-const SIGNUP_BONUS_CENTS = 5000000; // 50,000 RWF one-time
-const RECURRING_RATE_PERCENT = 15; // 15% of subscription revenue
 const MAX_RECURRING_MONTHS = 12; // 12 months max
 
 // Validation period
@@ -45,10 +43,21 @@ export class MarketerCommissionService {
       return existing;
     }
 
-    const business = await prisma.business.findUnique({
-      where: { id: params.businessId },
-      select: { currency: true }
-    });
+    const [business, marketer] = await Promise.all([
+      prisma.business.findUnique({
+        where: { id: params.businessId },
+        select: { currency: true }
+      }),
+      prisma.professionalMarketer.findUnique({
+        where: { id: params.marketerId },
+        select: { commissionRatePercent: true, signupBonusCents: true }
+      })
+    ]);
+
+    // Negotiated terms on the marketer record win; documented program
+    // defaults apply only when unconfigured (CommissionRateService).
+    const terms = CommissionRateService.resolveMarketerTerms(marketer ?? {})
+    const bonusAmountCents = terms.signupBonusCents;
 
     const lockedUntil = new Date();
     lockedUntil.setDate(lockedUntil.getDate() + VALIDATION_PERIOD_DAYS);
@@ -58,8 +67,9 @@ export class MarketerCommissionService {
         marketerId: params.marketerId,
         businessId: params.businessId,
         type: 'SIGNUP_BONUS',
-        amountCents: SIGNUP_BONUS_CENTS,
+        amountCents: bonusAmountCents,
         currency: business?.currency || 'RWF',
+        ratePercent: 0,
         status: 'PENDING',
         lockedUntil,
         description: params.description || 'Signup bonus for new business'
@@ -69,7 +79,7 @@ export class MarketerCommissionService {
     // Add to wallet pending balance
     await MarketerWalletService.addToPending(
       params.marketerId,
-      SIGNUP_BONUS_CENTS,
+      bonusAmountCents,
       'Signup bonus commission'
     );
 
@@ -82,7 +92,7 @@ export class MarketerCommissionService {
         marketerId: params.marketerId,
         businessId: params.businessId,
         type: 'SIGNUP_BONUS',
-        amountCents: SIGNUP_BONUS_CENTS
+        amountCents: bonusAmountCents
       }
     });
 
@@ -90,7 +100,7 @@ export class MarketerCommissionService {
       commissionId: commission.id,
       marketerId: params.marketerId,
       businessId: params.businessId,
-      amountCents: SIGNUP_BONUS_CENTS
+      amountCents: bonusAmountCents
     });
 
     return commission;
@@ -128,14 +138,24 @@ export class MarketerCommissionService {
     }
 
     const periodMonth = existingCount + 1;
-    const commissionAmount = Math.round(
-      (params.invoiceAmountCents * RECURRING_RATE_PERCENT) / 100
-    );
 
-    const business = await prisma.business.findUnique({
-      where: { id: params.businessId },
-      select: { currency: true }
-    });
+    const [business, marketer] = await Promise.all([
+      prisma.business.findUnique({
+        where: { id: params.businessId },
+        select: { currency: true }
+      }),
+      prisma.professionalMarketer.findUnique({
+        where: { id: params.marketerId },
+        select: { commissionRatePercent: true }
+      })
+    ]);
+
+    // Negotiated rate on the marketer record wins; documented program
+    // default applies only when unconfigured.
+    const ratePercent = CommissionRateService.resolveMarketerTerms(marketer ?? {}).ratePercent;
+    const commissionAmount = Math.round(
+      (params.invoiceAmountCents * ratePercent) / 100
+    );
 
     const lockedUntil = new Date();
     lockedUntil.setDate(lockedUntil.getDate() + VALIDATION_PERIOD_DAYS);
@@ -148,10 +168,11 @@ export class MarketerCommissionService {
         type: 'RECURRING_REVENUE',
         amountCents: commissionAmount,
         currency: business?.currency || 'RWF',
+        ratePercent,
         status: 'PENDING',
         lockedUntil,
         periodMonth,
-        description: params.description || `Month ${periodMonth} recurring commission (${RECURRING_RATE_PERCENT}%)`
+        description: params.description || `Month ${periodMonth} recurring commission (${ratePercent}%)`
       }
     });
 

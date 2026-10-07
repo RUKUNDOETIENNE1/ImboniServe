@@ -3853,6 +3853,10 @@ model ProfessionalMarketer {
   suspendedAt      DateTime?
   suspensionReason String?
 
+  // Negotiated commission terms (null = program defaults apply)
+  commissionRatePercent Float? // Recurring commission rate in percent units (e.g. 15 = 15%)
+  signupBonusCents      Int?   // One-time signup bonus override in cents
+
   // Metadata
   onboardedBy String? // Admin who approved
   notes       String?
@@ -3937,6 +3941,7 @@ model MarketerCommission {
   type        MarketerCommissionType
   amountCents Int
   currency    String                 @default("RWF")
+  ratePercent Float? // Effective rate at creation — historical snapshot (percent units)
 
   // Lifecycle
   status      MarketerCommissionStatus @default(PENDING)
