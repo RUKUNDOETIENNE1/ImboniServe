@@ -11,7 +11,8 @@ import {
   AuditEventType,
   AuditLogEntry,
 } from './types'
-import { SubscriptionStatus, PaymentTransactionStatus, BillingEventType } from '@prisma/client'
+import { Prisma, SubscriptionStatus, PaymentTransactionStatus, BillingEventType } from '@prisma/client'
+import type { PaymentTransaction, Subscription } from '@prisma/client'
 import { logBillingEvent } from '@/lib/services/billing-ledger.service'
 
 export class SubscriptionEngine {
@@ -68,6 +69,24 @@ export class SubscriptionEngine {
           return { rejected: 'insufficient_coverage' as const, requiredCents, netPaidCents }
         }
 
+        // G2-D.5 routing: a qualifying payment on a business that already has a
+        // subscription renews/extends that row — never stack a second ACTIVE.
+        // The check lives inside the claim transaction so a concurrent
+        // activation-then-renewal pair resolves deterministically.
+        const latestSubscription = await trx.subscription.findFirst({
+          where: { businessId },
+          orderBy: { endDate: 'desc' },
+        })
+        if (latestSubscription) {
+          if (latestSubscription.status === SubscriptionStatus.SUSPENDED) {
+            return { rejected: 'subscription_suspended' as const }
+          }
+          const renewed = await this.extendSubscriptionInTransaction(
+            trx, transaction, latestSubscription, plan, billingCycle, requiredCents,
+          )
+          return { subscription: renewed, alreadyActivated: false as const, renewed: true as const, requiredCents }
+        }
+
         // Calculate subscription dates
         const start = startDate || new Date()
         const { endDate, nextBillingDate } = this.calculateSubscriptionDates(start, billingCycle)
@@ -116,8 +135,9 @@ export class SubscriptionEngine {
 
       // Log audit event
       if (!outcome.alreadyActivated) {
+        const renewed = 'renewed' in outcome && outcome.renewed
         await this.logAuditEvent({
-          eventType: AuditEventType.SUBSCRIPTION_CREATED,
+          eventType: renewed ? AuditEventType.SUBSCRIPTION_RENEWED : AuditEventType.SUBSCRIPTION_CREATED,
           businessId,
           subscriptionId: outcome.subscription.id,
           transactionId: paymentTransactionId,
@@ -129,7 +149,22 @@ export class SubscriptionEngine {
           timestamp: new Date(),
         })
 
-        console.log('[SubscriptionEngine] Subscription activated:', {
+        if (renewed) {
+          await logBillingEvent({
+            businessId,
+            subscriptionId: outcome.subscription.id,
+            paymentTransactionId,
+            eventType: BillingEventType.SUBSCRIPTION_RENEWED,
+            metadata: {
+              billingCycle,
+              amountCents: (outcome as any).requiredCents,
+              currency: outcome.subscription.currency,
+              newEndDate: outcome.subscription.endDate,
+            },
+          })
+        }
+
+        console.log(`[SubscriptionEngine] Subscription ${renewed ? 'renewed' : 'activated'}:`, {
           subscriptionId: outcome.subscription.id,
           businessId,
           planId,
@@ -140,6 +175,7 @@ export class SubscriptionEngine {
         success: true,
         subscription: outcome.subscription,
         alreadyActivated: outcome.alreadyActivated,
+        renewed: 'renewed' in outcome ? outcome.renewed : false,
       }
     } catch (error: any) {
       // A concurrent activation won the claim — converge on its subscription.
@@ -164,99 +200,172 @@ export class SubscriptionEngine {
   }
 
   /**
-   * Renew an existing subscription after successful payment
+   * Renew an existing subscription after successful payment.
+   * G2-D.5 hardened: coverage + status allow-list + atomic payment claim +
+   * max(endDate, now) extension base — all inside one transaction.
    */
   static async renewSubscription(request: SubscriptionRenewalRequest) {
     const { subscriptionId, paymentTransactionId, billingCycle } = request
 
     try {
-      // Get existing subscription
-      const subscription = await prisma.subscription.findUnique({
-        where: { id: subscriptionId },
-        include: { business: true, plan: true },
+      const outcome = await prisma.$transaction(async (trx) => {
+        const subscription = await trx.subscription.findUnique({
+          where: { id: subscriptionId },
+          include: { plan: true },
+        })
+        if (!subscription) {
+          return { rejected: 'subscription_not_found' as const }
+        }
+
+        const transaction = await trx.paymentTransaction.findUnique({
+          where: { id: paymentTransactionId },
+        })
+        if (!transaction) {
+          return { rejected: 'payment_not_found' as const }
+        }
+        if (transaction.businessId !== subscription.businessId) {
+          return { rejected: 'tenant_mismatch' as const }
+        }
+        if (transaction.status === PaymentTransactionStatus.REFUNDED) {
+          return { rejected: 'payment_refunded' as const }
+        }
+        if (transaction.status !== PaymentTransactionStatus.SUCCESS) {
+          return { rejected: 'payment_not_successful' as const }
+        }
+
+        // Idempotent replay: payment already linked to this subscription.
+        if (transaction.subscriptionId === subscriptionId) {
+          return { subscription, alreadyRenewed: true as const }
+        }
+        if (transaction.subscriptionId) {
+          return { rejected: 'payment_already_linked' as const }
+        }
+
+        if (subscription.status === SubscriptionStatus.SUSPENDED) {
+          return { rejected: 'subscription_suspended' as const }
+        }
+
+        const business = await trx.business.findUnique({
+          where: { id: subscription.businessId },
+        })
+        const cycle = billingCycle || this.inferBillingCycle(subscription)
+
+        // G2-D.5: renewal uses the CURRENT authoritative plan price.
+        const requiredCents = this.computeSubscriptionPriceCents(subscription.plan, cycle, business)
+        const netPaidCents = transaction.amountCents - transaction.refundedAmountCents
+        if (netPaidCents < requiredCents) {
+          return { rejected: 'insufficient_coverage' as const, requiredCents, netPaidCents }
+        }
+
+        const renewed = await this.extendSubscriptionInTransaction(
+          trx, transaction, subscription, subscription.plan, cycle, requiredCents,
+        )
+        return { subscription: renewed, alreadyRenewed: false as const, cycle, requiredCents }
       })
 
-      if (!subscription) {
-        throw new Error('Subscription not found')
+      if ('rejected' in outcome) {
+        return {
+          success: false,
+          error: outcome.rejected,
+          ...('requiredCents' in outcome ? { requiredCents: outcome.requiredCents, netPaidCents: outcome.netPaidCents } : {}),
+        }
       }
 
-      // Verify payment transaction
-      const transaction = await prisma.paymentTransaction.findUnique({
-        where: { id: paymentTransactionId },
-      })
+      if (!outcome.alreadyRenewed) {
+        await this.logAuditEvent({
+          eventType: AuditEventType.SUBSCRIPTION_RENEWED,
+          businessId: outcome.subscription.businessId,
+          subscriptionId,
+          transactionId: paymentTransactionId,
+          metadata: {
+            billingCycle: (outcome as any).cycle,
+            amountCents: (outcome as any).requiredCents,
+            newEndDate: outcome.subscription.endDate,
+          },
+          timestamp: new Date(),
+        })
 
-      if (!transaction) {
-        throw new Error('Payment transaction not found')
+        await logBillingEvent({
+          businessId: outcome.subscription.businessId,
+          subscriptionId,
+          paymentTransactionId,
+          eventType: BillingEventType.SUBSCRIPTION_RENEWED,
+          metadata: {
+            billingCycle: (outcome as any).cycle,
+            amountCents: (outcome as any).requiredCents,
+            currency: outcome.subscription.currency,
+            newEndDate: outcome.subscription.endDate,
+          },
+        })
       }
-
-      if (transaction.status !== PaymentTransactionStatus.SUCCESS) {
-        throw new Error('Payment transaction not completed')
-      }
-
-      if (transaction.businessId !== subscription.businessId) {
-        throw new Error('Payment transaction does not belong to this business')
-      }
-
-      // Calculate new dates from current end date
-      const cycle = billingCycle || this.inferBillingCycle(subscription)
-      const { endDate, nextBillingDate } = this.calculateSubscriptionDates(subscription.endDate, cycle)
-
-      // Update subscription
-      const updatedSubscription = await prisma.subscription.update({
-        where: { id: subscriptionId },
-        data: {
-          status: SubscriptionStatus.ACTIVE,
-          endDate,
-          nextBillingDate,
-          updatedAt: new Date(),
-        },
-      })
-
-      // Link transaction to subscription
-      await prisma.paymentTransaction.update({
-        where: { id: paymentTransactionId },
-        data: { subscriptionId },
-      })
-
-      // Log audit event
-      await this.logAuditEvent({
-        eventType: AuditEventType.SUBSCRIPTION_RENEWED,
-        businessId: subscription.businessId,
-        subscriptionId,
-        transactionId: paymentTransactionId,
-        metadata: {
-          billingCycle: cycle,
-          amountCents: transaction.amountCents,
-          newEndDate: endDate,
-        },
-        timestamp: new Date(),
-      })
-
-      // Ledger entry for renewal (money-impacting lifecycle event)
-      await logBillingEvent({
-        businessId: subscription.businessId,
-        subscriptionId,
-        paymentTransactionId,
-        eventType: BillingEventType.SUBSCRIPTION_RENEWED,
-        metadata: { billingCycle: cycle, amountCents: transaction.amountCents, newEndDate: endDate },
-      })
-
-      console.log('[SubscriptionEngine] Subscription renewed:', {
-        subscriptionId,
-        newEndDate: endDate,
-      })
 
       return {
         success: true,
-        subscription: updatedSubscription,
+        subscription: outcome.subscription,
+        alreadyRenewed: outcome.alreadyRenewed,
       }
     } catch (error: any) {
+      // A concurrent renewal won the claim — converge on its result.
+      if (error instanceof ActivationLostError) {
+        const winner = await prisma.paymentTransaction.findUnique({
+          where: { id: paymentTransactionId },
+          select: { subscriptionId: true },
+        })
+        const subscription = winner?.subscriptionId
+          ? await prisma.subscription.findUnique({ where: { id: winner.subscriptionId } })
+          : null
+        if (subscription) {
+          return { success: true, subscription, alreadyRenewed: true }
+        }
+      }
       console.error('[SubscriptionEngine] Renewal error:', error)
       return {
         success: false,
         error: error.message,
       }
     }
+  }
+
+  /**
+   * D.5 shared renewal extension — runs inside the caller's transaction.
+   * Claims the payment atomically (subscriptionId IS NULL → this sub), then
+   * extends/reactivates the EXISTING row from max(endDate, now).
+   */
+  private static async extendSubscriptionInTransaction(
+    trx: Prisma.TransactionClient,
+    transaction: PaymentTransaction,
+    subscription: Pick<Subscription, 'id' | 'endDate' | 'status'>,
+    plan: { id: string },
+    billingCycle: BillingCycle,
+    requiredCents: number,
+  ) {
+    // Atomic claim: exactly one execution links this payment to the sub.
+    const claim = await trx.paymentTransaction.updateMany({
+      where: { id: transaction.id, subscriptionId: null },
+      data: { subscriptionId: subscription.id },
+    })
+    if (claim.count === 0) {
+      throw new ActivationLostError()
+    }
+
+    const now = new Date()
+    const base = subscription.endDate > now ? subscription.endDate : now
+    const { endDate, nextBillingDate } = this.calculateSubscriptionDates(base, billingCycle)
+
+    return trx.subscription.update({
+      where: { id: subscription.id },
+      data: {
+        status: SubscriptionStatus.ACTIVE,
+        planId: plan.id,
+        amountCents: requiredCents,
+        currency: transaction.currency,
+        paymentMethod: transaction.paymentMethod,
+        paymentReference: transaction.transactionId,
+        endDate,
+        nextBillingDate,
+        isAutoRenew: true,
+      },
+    })
   }
 
   /**
@@ -375,6 +484,40 @@ export class SubscriptionEngine {
         },
       })
 
+      // GRACE_PERIOD subscriptions whose grace window has lapsed → EXPIRED.
+      // Without this, grace-period rows are never re-scanned and stall forever.
+      const graceExpired = await prisma.subscription.findMany({
+        where: {
+          status: SubscriptionStatus.GRACE_PERIOD,
+          endDate: {
+            lt: new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000),
+          },
+        },
+      })
+
+      for (const subscription of graceExpired) {
+        await prisma.subscription.update({
+          where: { id: subscription.id },
+          data: { status: SubscriptionStatus.EXPIRED },
+        })
+
+        await this.logAuditEvent({
+          eventType: AuditEventType.SUBSCRIPTION_EXPIRED,
+          businessId: subscription.businessId,
+          subscriptionId: subscription.id,
+          metadata: { gracePeriodExpired: true },
+          timestamp: now,
+        })
+
+        await logBillingEvent({
+          businessId: subscription.businessId,
+          subscriptionId: subscription.id,
+          eventType: BillingEventType.SUBSCRIPTION_EXPIRED,
+          metadata: { gracePeriodExpired: true },
+          occurredAt: now,
+        })
+      }
+
       console.log(`[SubscriptionEngine] Processing ${expiredSubscriptions.length} expired subscriptions`)
 
       for (const subscription of expiredSubscriptions) {
@@ -433,6 +576,7 @@ export class SubscriptionEngine {
       return {
         success: true,
         processed: expiredSubscriptions.length,
+        graceExpired: graceExpired.length,
       }
     } catch (error: any) {
       console.error('[SubscriptionEngine] Process expired error:', error)

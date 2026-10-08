@@ -222,7 +222,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         })
       }
 
-      if (!activationResult.alreadyActivated) {
+      if (!activationResult.alreadyActivated && !(activationResult as any).renewed) {
         await logBillingEvent({
           businessId: transaction.businessId,
           subscriptionId: activationResult.subscription?.id,
@@ -310,7 +310,7 @@ async function healActivation(
     return false
   }
 
-  if (!activationResult.alreadyActivated) {
+  if (!activationResult.alreadyActivated && !(activationResult as any).renewed) {
     await logBillingEvent({
       businessId: transaction.businessId,
       subscriptionId: activationResult.subscription?.id,

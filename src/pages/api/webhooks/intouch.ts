@@ -414,7 +414,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
         if (activationResult.success) {
           activatedSubscriptionId = activationResult.subscription?.id ?? null
-          if (!activationResult.alreadyActivated) {
+          // D.5: on renewal the engine already emitted SUBSCRIPTION_RENEWED.
+          if (!activationResult.alreadyActivated && !(activationResult as any).renewed) {
             console.log('[InTouch Webhook] Subscription activated:', activatedSubscriptionId)
             await logBillingEvent({
               businessId: transaction.businessId,
