@@ -1,61 +1,108 @@
-# PRE-D.5 — Repository Safety Report
+# PRE-D5 REPOSITORY SAFETY REPORT
 
-**Date:** 2026-10-08 · **Read-only verification — no files modified, no stash touched.**
+Date: 2026-10-08
+Scope: Read-only verification of repository state after the accidental `git stash pop` / conflict-marker incident / ENOSPC build failure, before starting G2-D.5 (Renewals). No files were modified by this inspection except this report.
 
-## 1–3. Branch / HEAD / D.4 verification
+## 1. Current Branch
+`main`
 
-- **Branch:** `main` · **HEAD:** `1f4da59` `feat(billing): harden subscription activation and payment coverage`
-- Recent history is clean and linear: `1f4da59` (D.4) → `3196036` (D.4 audit) → `d6a71d6` (D.3) → `d6e5772` (D.3 audit) → `04c409e` (D.2) → `ecd1156` (D.2 audit).
-- **D.4 isolation verified:** commit `1f4da59` touches exactly 7 files, all in D.4 scope (engine, provider, initiate-payment, verify-payment, webhook, test, report). No unrelated user work was absorbed.
+## 2. HEAD
+`1f4da59 feat(billing): harden subscription activation and payment coverage`
 
-## 4–6. Working tree
+Recent commits:
 
-- **Staged:** none (`git status` shows zero staged entries).
-- **Unstaged (19 tracked):** `package.json`, `prisma/schema.prisma` (user's BusinessProfile hunk), `scripts/safety/db-guard.js`, `DashboardLayout.tsx`, `financial-truth.service.ts`, `en/fr/rw.json` locales, `api/auth/pre-login.ts`, `api/auth/verify-mfa-otp.ts`, `api/public/content/events.ts`, `api/station/update-item-status.ts`, `pages/signup.tsx`, `tests/tsconfig.json`, `tsconfig.json` (CRLF-only noise).
-- **Untracked:** many pre-existing user files — audit/report markdown, `scripts/_*.ts` audit scripts, `public/imgs/*`, `db-backups/`, `scripts/safety/prisma-guarded.js` (new, referenced by the user's `db:cli` script), and a stray `nul` file.
+```
+1f4da59 feat(billing): harden subscription activation and payment coverage   <- D.4
+3196036 docs(audit): complete G2-D.4 activation coverage audit
+d6a71d6 feat(refunds): add idempotent refunds and commission reversals       <- D.3
+d6e5772 docs(audit): complete G2-D.3 refund and clawback audit
+04c409e feat(commission): accrue InTouch subscription commissions idempotently <- D.2
+ecd1156 docs(audit): G2-D.2 InTouch commission trigger and payment linkage audit
+561b905 fix(partners): establish canonical commission agreement rates        <- D.1
+ac18adc docs(audit): G2-D subscription and partner commission reconciliation audit
+```
 
-## 7. Stash status
+`main` is **ahead 29 / behind 2** vs `origin/main`. No `MERGE_HEAD` / `REBASE_HEAD` — no merge or rebase in progress.
 
-`stash@{0}: On release/v1.0.0-rc1: temp stash for branch switch` — **exists, intact, preserved.** Contents: `prisma/schema.prisma`, `kitchen-dispatch.service.ts`, `security-event.service.ts`, `user.schema.ts`, `pre-login.ts`, `verify-mfa-otp.ts`, `kitchen/update-status.ts`, `station/update-item-status.ts`, `signup.tsx`. Not popped, not dropped.
+## 3. D.4 Verification (isolation)
+`git show 1f4da59 --stat` — 7 files, all in-scope for D.4:
 
-## 8. Conflict-marker findings
+| File | +/- |
+|---|---|
+| G2-D.4-ACTIVATION-COVERAGE-IMPLEMENTATION-REPORT.md | +77 (new doc) |
+| src/lib/payments/providers/intouch.provider.ts | 52 |
+| src/lib/payments/subscription.engine.ts | 213 |
+| src/pages/api/subscriptions/initiate-payment.ts | 28 |
+| src/pages/api/subscriptions/verify-payment.ts | 148 |
+| src/pages/api/webhooks/intouch.ts | 26 |
+| tests/integration/subscription-activation.test.ts | +464 (new) |
 
-Zero unresolved conflict markers in tracked source/config (`^<<<<<<<`, `^>>>>>>>` scanned across `src/ scripts/ prisma/ tests/`).
+**Verdict: clean.** All changes are billing/activation-scoped. No user working-tree files (kitchen dispatch, auth, locales, experience, dist) were absorbed into the commit.
 
-## 9. Incident-file findings
+## 4. Staged Files
+**None.** `git diff --cached` empty.
 
-`kitchen-dispatch.service.ts`, `user.schema.ts`, `kitchen/update-status.ts` — **zero diff vs HEAD.** The stash-pop conflict fallout was fully reverted; those files are clean. The four stash-content files that applied cleanly (`pre-login`, `verify-mfa-otp`, `update-item-status`, `signup.tsx`) remain as unstaged modifications — the user's stashed work, surfaced but recoverable via the preserved `stash@{0}`.
+## 5. Unstaged Files
+- `dist/**` — ~190 modified compiled JS files (build output regenerated during the ENOSPC build run; `dist/` is tracked in this repo). Disposable/regenerable.
+- `package.json` — +1 line: `"db:cli": "node scripts/safety/prisma-guarded.js"` (Phase A.2 safety work, identifiable).
+- `prisma/schema.prisma`, `src/pages/api/auth/pre-login.ts`, `src/pages/api/auth/verify-mfa-otp.ts`, `src/pages/api/station/update-item-status.ts`, `src/pages/signup.tsx` — pre-existing user work; file set overlaps stash@{0} contents.
+- `src/components/DashboardLayout.tsx`, `src/locales/{en,fr,rw}.json`, `src/pages/api/public/content/events.ts` — Phase 6 / Digital Business Experience working copies.
+- `scripts/safety/db-guard.js` — Phase A.2 safety work.
+- `src/lib/services/financial-truth.service.ts` — 1-line change, see §11.
+- `tsconfig.json` — EOL-only (CRLF normalization warning; `--ignore-all-space` diff is empty).
+- `tests/tsconfig.json` — +1 line `ignoreDeprecations` (prior session's test config).
 
-## 10. package.json finding
+## 6. Untracked Files
+- ~50 audit/report markdown files (JOURNEY, PHASE-*, FIRST-CUSTOMER-*, INTOUCH-*, etc.) — user documentation.
+- Phase 6 experience sources: `src/components/experience/`, `src/config/businessExperience.ts`, `src/lib/services/experience.service.ts`, `src/pages/{experience,dashboard/experience,api/experience,api/business}/…`, `public/imgs/0*-*.png`.
+- `scripts/safety/prisma-guarded.js` (Phase A.2), `scripts/_*.ts` scratch probes, `tests/e2e/*`, `supabase/`, `db-backups/`, `nul` (stray 0-byte-ish redirect artifact — disposable).
 
-`+ "db:cli": "node scripts/safety/prisma-guarded.js"` — legitimate user work consistent with their `db-guard.js` changes and new untracked `prisma-guarded.js`. Not D.4, not stash fallout. Safe to leave.
+## 7. Stash Status
+`stash@{0}` exists: `3cac593` — "On release/v1.0.0-rc1: temp stash for branch switch" (Jul 11 2026). Contains 9 files of user work: `schema.prisma`, `kitchen-dispatch.service.ts`, `security-event.service.ts`, `user.schema.ts`, `pre-login.ts`, `verify-mfa-otp.ts`, `kitchen/update-status.ts`, `station/update-item-status.ts`, `signup.tsx`.
 
-## 11. financial-truth.service.ts finding
+**Intact. Not popped, not dropped, not modified.** Its kitchen-dispatch diff (triggerEvent → HeartPulseChannel refactor) represents user work preserved in the stash.
 
-**⚠ One-char typo: `source: CostSourcep`** (should be `CostSource`, line 70). Undefined type — would fail `tsc --noEmit`, though jest (babel) and `next build` (types skipped) don't catch it. Not part of the stash (stash contains no such file) and not D.4 work — appears to be an accidental keystroke in the user's own unstaged edits. **Left untouched per rules; recommend the user fix or revert this hunk.**
+## 8. Conflict-Marker Findings
+- `git ls-files -u` → **empty** (zero unmerged index entries).
+- Tracked-file scan for `<<<<<<<` / `=======$` / `>>>>>>>` in non-markdown files → **zero matches**.
 
-## 12. tsconfig finding
+**No unresolved conflict markers.** The previous UU state is fully cleared.
 
-Zero content diff vs HEAD (CRLF normalization only). The ENOSPC-emptied file was restored from HEAD; Next's only auto-change was the `.next-verify` include line, now removed. `tests/tsconfig.json` keeps the user's `ignoreDeprecations: "6.0"`.
+## 9. Incident-File Findings
+| File | State |
+|---|---|
+| `src/lib/services/kitchen-dispatch.service.ts` | **Clean vs HEAD** (no diff, not modified) |
+| `src/lib/validations/user.schema.ts` | **Clean vs HEAD** |
+| `src/pages/api/kitchen/update-status.ts` | **Clean vs HEAD** |
 
-## 13. Disk status
+All three match committed state. The alternate versions remain preserved inside stash@{0} — no work is lost, and nothing needed repair.
 
-**6.9 GB free** on C: (was 219 MB during the D.4 ENOSPC episode after clearing the 5 GB partial `.next-verify` build output).
+## 10. package.json Finding
+Single addition: `"db:cli": "node scripts/safety/prisma-guarded.js"`. Identifiable Phase A.2 safety tooling — deliberate, not incident fallout. Safe to leave.
 
-## 14. Disposable cleanup recommendations (later, not performed)
+## 11. financial-truth.service.ts Finding
+**⚠️ Introduced typo — flagged, not fixed (per no-modify rule).**
+Line 70: `source: CostSourcep` — `CostSourcep` is not a defined type (the defined union is `CostSource`, line 24). This is a stray `p` keystroke, almost certainly fallout from the stash/incident session. **This file currently breaks `tsc`.** One-char revert restores HEAD. Recommend owner fixes it before any D.5 implementation compile/test cycle; it does not block this audit (docs only).
 
-- `.next` / `.next-verify` build dirs (regenerable, ~5 GB)
-- `coverage/`, `node_modules/.cache`, npm/pnpm caches
-- stray `nul` file in repo root (Windows redirect artifact)
-- `dist/` staleness is committed build output — user decision, not safe for agent deletion
+## 12. tsconfig Finding
+EOL-only change (LF→CRLF in working copy); zero content diff. Safe to leave.
+
+## 13. Disk Status
+`C:` — **6.9 GB free / 103 GB (94% used)**. The earlier ENOSPC was real; headroom is thin for `next build` + node_modules churn.
+
+Sizes: `node_modules` 1.3 GB · `.next` 7.4 MB · `dist` 3.9 MB · `db-backups` 1.1 MB.
+
+## 14. Disposable Cleanup Recommendations (later — NOT executed)
+- `nul` stray file at repo root.
+- `dist/` modifications — `git checkout -- dist/` if regenerated output isn't wanted (200+ files revert; tracked, so only via checkout, never delete).
+- `.next/` (rebuild on demand), `node_modules/.cache`, stale `db-backups/*.dump` after archival.
+- Release worktree `C:\Dev\ImboniResto-release` (obsolete, merged; also still holds prod creds in `.env`) — pending earlier approval.
 
 ## 15. Risks
+- `CostSourcep` typo will fail the next typecheck/build until reverted (§11).
+- Disk at 6.9 GB — future `next build` could hit ENOSPC again; clean before heavy work.
+- Stash@{0} overlaps working-tree files — if it's ever popped again it will re-conflict; leave intact.
+- Branch is 29 ahead / 2 behind origin — a normal push won't reconcile the 2 remote commits (one is the PR #2 experience merge); needs deliberate integration later, outside this task.
 
-- `CostSourcep` typo is a latent typecheck break inside the user's own unstaged work — not a D.5 blocker but will surface on any `tsc --noEmit`.
-- `nul` file should eventually be removed (cosmetic).
-- `.env.test` still points at port 5544 which cannot bind; rehearsal DB runs on 5545 via `TEST_DATABASE_URL` override — documented, functional.
-- Rehearsal cluster (`C:\Dev\_rehearsal_pg`) crashed once and recovered cleanly; it is a process-level, non-service DB — acceptable for tests.
-
-## 16. Exact recommendation
-
-**STAGE 1 = SAFE TO PROCEED TO D.5.** No conflict markers, stash intact, D.4 commit clean and isolated, user work identifiable and preserved, no destructive action needed.
+## 16. Exact Recommendation
+**SAFE TO PROCEED TO D.5.** Repository has no unresolved conflicts, no in-progress merge, no staged ambiguity; D.4 is isolated; stash is intact; all working-tree changes are identifiable (user work, Phase A.2 safety files, Phase 6 sources, build artifacts) except one flagged one-char typo that is preserved and documented above. D.5 is an audit stage and touches none of these files.
