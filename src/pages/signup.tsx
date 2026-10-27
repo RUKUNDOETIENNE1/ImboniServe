@@ -172,7 +172,7 @@ export default function Signup() {
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center mb-4">
             <Image
-              src="/imgs/imboni-serve-logo-2.png"
+              src="/imgs/imboni-serve-logo-light.png"
               alt="Imboni Serve"
               width={234}
               height={96}

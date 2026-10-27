@@ -8,7 +8,8 @@ interchangeable — pick by background, not by which file happens to exist.
 | File | Background | Artwork | Intended surfaces |
 |---|---|---|---|
 | `imboni-serve2-logo.png` | **Transparent** | White + orange (`#FFF`, `#FF6300`) | Dark surfaces only: public nav (`bg-imboni-blue`/`gray-800`), public footer (`bg-imboni-dark`), dashboard sidebar (navy/dark gradients) |
-| `imboni-serve-logo-2.png` | Opaque white | Navy + orange | Light surfaces only: auth cards, admin/portal sidebars (`bg-white`), and the Open Graph share image |
+| `imboni-serve-logo-2.png` | Opaque white | Navy + orange (`#052B5E`, `#FF7322`) | Pure-white light surfaces: admin/portal sidebars (`bg-white`), white cards — and the Open Graph share image |
+| `imboni-serve-logo-light.png` | **Transparent** | Navy + orange (`#052B5E`, `#FF7322`) | Light surfaces only: auth-page headers on `bg-imboni-light`, or any light surface where a white box would show |
 
 Both files are `1893 x 777` PNGs. Do not change artwork, colours,
 proportions, or dimensions outside a deliberate rebrand.
@@ -25,18 +26,20 @@ proportions, or dimensions outside a deliberate rebrand.
   logo unless a design decision explicitly requires it.
 - `imboni-serve-logo-2.png` must stay opaque. It is the `og:image`, where
   transparent artwork degrades unpredictably on dark social previews.
+- `imboni-serve-logo-light.png` must stay transparent. Do **not** place it
+  on dark backgrounds — the navy artwork is invisible there; use
+  `imboni-serve2-logo.png` instead.
 - Needing the logo on a new surface? Check this table first. A placement
-  on a surface neither variant suits needs a separately designed variant —
+  on a surface no variant suits needs a separately designed variant —
   not a CSS workaround.
 
-### Known limitation
+### Choosing between the two light-surface files
 
-`imboni-serve-logo-2.png` renders a faint white rectangle when placed
-directly on `bg-imboni-light` (`#F5F7FA`), e.g. the auth-page headers on
-`login`/`signup`. It is seamless on `bg-white` (welcome card, admin/portal
-sidebars). Fixing this needs either a transparent light-surface variant or
-a markup change — a design decision, since the same file is the OG image
-and must stay opaque for social previews.
+- On `bg-white` (`#FFFFFF`) both light variants render identically —
+  `imboni-serve-logo-2.png` is fine (admin/portal sidebars, white cards).
+- On any other light surface (`bg-imboni-light`, tinted backgrounds),
+  use `imboni-serve-logo-light.png` — the opaque file shows a white
+  rectangle. This is why `login`/`signup` headers use the transparent file.
 
 ## Quality check
 
