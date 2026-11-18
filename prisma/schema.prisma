@@ -109,6 +109,8 @@ model User {
   authoredArticles             EditorialArticle[]          @relation("AuthoredArticles")
   reviewedArticles             EditorialArticle[]          @relation("ReviewedArticles")
   publishedArticles            EditorialArticle[]          @relation("PublishedArticles")
+  entitlementGrantsGranted     EntitlementGrant[]          @relation("EntitlementGrantGrantedBy")
+  entitlementGrantsRevoked     EntitlementGrant[]          @relation("EntitlementGrantRevokedBy")
 }
 
 model Business {
@@ -213,6 +215,7 @@ model Business {
   serviceAreas                      ServiceArea[]
   buyerDocuments                    SmartDiningSlip[]         @relation("BuyerDocuments")
   subscriptions                     Subscription[]
+  entitlementGrants                 EntitlementGrant[]
   supplierOrders                    SupplierOrder[]
   tables                            Table[]
   tableSessions                     TableSession[]
@@ -326,6 +329,7 @@ model Plan {
   updatedAt           DateTime       @updatedAt
   businesses          Business[]
   subscriptions       Subscription[]
+  entitlementGrants   EntitlementGrant[]
 }
 
 model MenuItem {
@@ -656,6 +660,35 @@ model Subscription {
   billingEvents           BillingEvent[]
   business                Business                 @relation(fields: [businessId], references: [id])
   plan                    Plan                     @relation(fields: [planId], references: [id])
+}
+
+/// Explicit non-payment entitlement grants (E4).
+/// Distinguishes payment-backed Subscription records from administratively
+/// authorized TRIAL / COMPLIMENTARY access. Rows carry full provenance
+/// (granting admin, reason, reference) and are revoked, never deleted.
+model EntitlementGrant {
+  id              String    @id @default(cuid())
+  businessId      String
+  type            GrantType
+  planId          String
+  startDate       DateTime
+  endDate         DateTime
+  reason          String
+  reference       String?
+  grantedByUserId String
+  revokedAt       DateTime?
+  revokedByUserId String?
+  revokedReason   String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  business  Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  plan      Plan     @relation(fields: [planId], references: [id])
+  grantedBy User     @relation("EntitlementGrantGrantedBy", fields: [grantedByUserId], references: [id])
+  revokedBy User?    @relation("EntitlementGrantRevokedBy", fields: [revokedByUserId], references: [id])
+
+  @@index([businessId, revokedAt, endDate])
+  @@index([grantedByUserId])
 }
 
 model Invoice {
@@ -2397,6 +2430,11 @@ enum SubscriptionStatus {
   EXPIRED
   SUSPENDED
   CANCELLED
+}
+
+enum GrantType {
+  TRIAL
+  COMPLIMENTARY
 }
 
 /// Billing event types for chronological billing ledger

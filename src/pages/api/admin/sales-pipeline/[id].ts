@@ -112,8 +112,6 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method === 'PUT') {
     const {
       salesStatus,
-      trialStartDate,
-      trialEndDate,
       nextAction,
       nextActionDate,
       nextActionCompleted,
@@ -129,8 +127,6 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       where: { id },
       data: {
         salesStatus,
-        trialStartDate: trialStartDate ? new Date(trialStartDate) : undefined,
-        trialEndDate: trialEndDate ? new Date(trialEndDate) : undefined,
         nextAction,
         nextActionDate: nextActionDate ? new Date(nextActionDate) : undefined,
         nextActionCompleted,

@@ -51,9 +51,20 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
             plan: { select: { code: true } },
             trialEndDate: true,
             subscriptions: {
-              orderBy: { createdAt: 'desc' as const },
-              take: 1,
-              select: { status: true, endDate: true }
+              orderBy: { endDate: 'desc' as const },
+              take: 5,
+              select: { status: true, startDate: true, endDate: true }
+            },
+            entitlementGrants: {
+              where: { revokedAt: null },
+              orderBy: { endDate: 'desc' as const },
+              take: 5,
+              select: {
+                type: true,
+                startDate: true,
+                endDate: true,
+                plan: { select: { code: true } }
+              }
             }
           }
         },
@@ -79,12 +90,26 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
     // Commercial gate evaluated against the parent order's business plan.
     // This replaces the outer requiresFeature() wrapper, which demanded a
     // staff session and made the customer token path unreachable (401).
-    const latestSub = parentOrder.business.subscriptions?.[0]
+    const subs = parentOrder.business.subscriptions ?? []
+    const now = new Date()
+    const currentSub = subs.find(
+      s => s.endDate && now < new Date(s.endDate) &&
+        (s.status === 'ACTIVE' || s.status === 'CANCELLED' || s.status === 'TRIAL' || s.status === 'GRACE_PERIOD')
+    ) ?? subs[0] ?? null
     const commercialContext = createCommercialContext({
       planCode: parentOrder.business.plan?.code as any,
-      subscriptionStatus: (latestSub?.status as AppSubscriptionStatus) || 'ACTIVE',
+      subscriptionStatus: (currentSub?.status as AppSubscriptionStatus) ?? 'NONE',
       trialEndDate: parentOrder.business.trialEndDate,
-      subscriptionEndDate: latestSub?.endDate,
+      subscriptionStartDate: currentSub?.startDate ?? null,
+      subscriptionEndDate: currentSub?.endDate ?? null,
+      entitlementGrants: (parentOrder.business.entitlementGrants ?? [])
+        .filter(g => g.plan != null)
+        .map(g => ({
+          type: g.type as 'TRIAL' | 'COMPLIMENTARY',
+          planCode: g.plan!.code as any,
+          startDate: g.startDate,
+          endDate: g.endDate
+        })),
       isAdmin: false
     })
     const policyCheck = checkFeatureAccess(commercialContext, 'hasOrders')

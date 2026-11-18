@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { resolveBusinessContext } from '@/lib/api/business-context'
 import { TrialPolicyService } from '@/lib/services/trial-policy.service'
+import { EntitlementGrantService } from '@/lib/services/entitlement-grant.service'
 
 /**
  * GET /api/dashboard/trial-status
@@ -34,8 +35,18 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     }
 
     const trialStart = business.trialStartDate
-    const trialEnd = business.trialEndDate
-    const isActive = TrialPolicyService.isTrialActive(trialStart, trialEnd)
+    // P2: the reported trial end is the grant-aware effective end — an
+    // active TRIAL extension grant must not be shown to the tenant as
+    // expired. Initial policy-computed trialEndDate remains the base.
+    const trialEnd = await EntitlementGrantService.getEffectiveTrialEnd({
+      businessId,
+      businessTrialEnd: business.trialEndDate,
+    })
+    const now = new Date()
+    const isActive =
+      trialEnd != null &&
+      (trialStart == null || now >= trialStart) &&
+      now < trialEnd
     const daysRemaining = TrialPolicyService.daysRemaining(trialEnd)
 
     return res.status(200).json({

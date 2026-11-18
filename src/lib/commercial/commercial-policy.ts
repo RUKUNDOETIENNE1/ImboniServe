@@ -19,9 +19,31 @@
 import { getPlanEntitlements, hasFeatureAccess, type PlanCode, type PlanEntitlements } from '@/lib/plan-entitlements'
 
 /**
- * Subscription status from database
+ * Subscription status. Mirrors the Prisma SubscriptionStatus enum plus the
+ * 'NONE' sentinel used when a business has no subscription record at all —
+ * a missing record is an explicit state, never an implicit ACTIVE (E1).
  */
-export type SubscriptionStatus = 'ACTIVE' | 'TRIAL' | 'EXPIRED' | 'CANCELLED' | 'PAST_DUE'
+export type SubscriptionStatus =
+  | 'NONE'
+  | 'TRIAL'
+  | 'ACTIVE'
+  | 'GRACE_PERIOD'
+  | 'PAST_DUE'
+  | 'EXPIRED'
+  | 'SUSPENDED'
+  | 'CANCELLED'
+
+/**
+ * An explicit, administratively authorized entitlement grant (E4).
+ * Rows are non-revoked and business-scoped by the caller; validity is
+ * evaluated here by start/end window only.
+ */
+export interface EntitlementGrantInfo {
+  type: 'TRIAL' | 'COMPLIMENTARY'
+  planCode: PlanCode
+  startDate: Date
+  endDate: Date
+}
 
 /**
  * Commercial context for a request
@@ -31,7 +53,9 @@ export interface CommercialContext {
   planCode: PlanCode
   subscriptionStatus: SubscriptionStatus
   trialEndDate: Date | null
+  subscriptionStartDate: Date | null
   subscriptionEndDate: Date | null
+  entitlementGrants: EntitlementGrantInfo[]
   isAdmin: boolean
 }
 
@@ -57,28 +81,69 @@ export interface PolicyCheckResult {
  * - Active subscribers receive their plan's entitlements
  * - Expired subscribers receive no entitlements
  */
+const PLAN_RANK: Record<PlanCode, number> = {
+  STARTER: 0,
+  ESSENTIALS: 1,
+  PROFESSIONAL: 2,
+  GROWTH: 3,
+  BUSINESS: 4,
+  PREMIUM: 5,
+  ENTERPRISE: 6
+}
+
 export function getEffectivePlanCode(context: CommercialContext): PlanCode | null {
-  // Admin users bypass commercial restrictions (for support purposes only)
-  if (context.isAdmin) {
-    return 'ENTERPRISE' // Admins have full access
-  }
-  
-  // Check if in active trial
+  // E3: platform ADMIN identity confers no business entitlement. Admin
+  // support access and a business's paid subscription are separate
+  // concepts; context.isAdmin remains for telemetry only.
   const now = new Date()
-  const inTrial = context.trialEndDate && now < context.trialEndDate
-  
-  if (inTrial) {
-    // Constitutional: Trial users receive Professional entitlements
-    return 'PROFESSIONAL'
+  const candidates: PlanCode[] = []
+
+  // Legacy business trial (constitutional: trials receive Professional)
+  if (context.trialEndDate && now < context.trialEndDate) {
+    candidates.push('PROFESSIONAL')
   }
-  
-  // Check subscription status
-  if (context.subscriptionStatus === 'ACTIVE') {
-    return context.planCode
+
+  // Explicit admin-authorized grants (TRIAL and COMPLIMENTARY). Only
+  // non-revoked grants within their authorized window confer entitlements;
+  // the grant's own plan scope decides, never a client-supplied plan.
+  for (const grant of context.entitlementGrants) {
+    if (now >= grant.startDate && now < grant.endDate) {
+      candidates.push(grant.planCode)
+    }
   }
-  
-  // Expired, cancelled, or past due subscriptions have no entitlements
-  return null
+
+  // Payment-backed subscription. Both window bounds are enforced: a
+  // missing endDate or a future startDate cannot yield an entitlement.
+  const { subscriptionStatus, subscriptionStartDate, subscriptionEndDate } = context
+  // Both bounds are schema-required fields; a null in either is invalid
+  // data and fails closed rather than granting a partial-window benefit.
+  const inPaidWindow =
+    subscriptionStartDate != null &&
+    now >= subscriptionStartDate &&
+    subscriptionEndDate != null &&
+    now < subscriptionEndDate
+
+  if (subscriptionStatus === 'ACTIVE' && inPaidWindow) {
+    candidates.push(context.planCode)
+  } else if (subscriptionStatus === 'CANCELLED' && inPaidWindow) {
+    // Cancelled subscriptions remain entitled until their paid-through
+    // endDate — the only paid-through signal the model carries.
+    candidates.push(context.planCode)
+  } else if (subscriptionStatus === 'TRIAL' && inPaidWindow) {
+    // A TRIAL-status subscription grants the plan it references for its
+    // duration. No writer produces these today; evaluated faithfully anyway.
+    candidates.push(context.planCode)
+  }
+  // GRACE_PERIOD: fails closed. An owner-approved grace duration is pending
+  // (report E2); the dead engine's unapproved "+3 days" is not reused here.
+  // PAST_DUE, EXPIRED, SUSPENDED, NONE, and unknown statuses deny.
+
+  if (candidates.length === 0) {
+    return null
+  }
+  // The effective entitlement is the strongest authorized plan present —
+  // e.g. a grant cannot silently downgrade an ACTIVE ENTERPRISE subscriber.
+  return candidates.reduce((a, b) => (PLAN_RANK[b] > PLAN_RANK[a] ? b : a))
 }
 
 /**
@@ -267,21 +332,9 @@ function getUpgradePlanForResource(resource: ResourceType): PlanCode {
  * Check if subscription is active
  */
 export function isSubscriptionActive(context: CommercialContext): boolean {
-  // Admin always has access
-  if (context.isAdmin) {
-    return true
-  }
-  
-  // Check if in trial
-  const now = new Date()
-  const inTrial = context.trialEndDate && now < context.trialEndDate
-  
-  if (inTrial) {
-    return true
-  }
-  
-  // Check subscription status
-  return context.subscriptionStatus === 'ACTIVE'
+  // "Active" means any currently valid entitlement — payment-backed
+  // subscription, live trial, or authorized grant (E1/E3/E4).
+  return getEffectivePlanCode(context) !== null
 }
 
 /**
@@ -336,14 +389,18 @@ export function createCommercialContext(params: {
   planCode: PlanCode
   subscriptionStatus: SubscriptionStatus
   trialEndDate: Date | null
+  subscriptionStartDate: Date | null
   subscriptionEndDate: Date | null
+  entitlementGrants: EntitlementGrantInfo[]
   isAdmin: boolean
 }): CommercialContext {
   return {
     planCode: params.planCode,
     subscriptionStatus: params.subscriptionStatus,
     trialEndDate: params.trialEndDate,
+    subscriptionStartDate: params.subscriptionStartDate,
     subscriptionEndDate: params.subscriptionEndDate,
+    entitlementGrants: params.entitlementGrants,
     isAdmin: params.isAdmin
   }
 }

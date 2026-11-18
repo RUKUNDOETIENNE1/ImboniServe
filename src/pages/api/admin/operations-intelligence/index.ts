@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma'
 import { PartnershipOperationalQueryService } from '@/lib/services/partnership-operational-query.service'
 import { PartnershipCommissionService } from '@/lib/services/partnership-commission.service'
 import { PartnershipPayoutService } from '@/lib/services/partnership-payout.service'
+import { EntitlementGrantService } from '@/lib/services/entitlement-grant.service'
 import { withRateLimit } from '@/lib/middleware/withRateLimit'
 
 const ALLOWED_ROLES = [
@@ -248,18 +249,48 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
           return res.status(200).json({ campaign: result })
         }
         case 'extendTrial': {
-          const { businessId, additionalDays } = req.body
+          // P2/D1: administrative trial extension now flows through the
+          // unified grant service — DB-verified active ADMIN only, with a
+          // mandatory reason and full provenance. The direct trialEndDate
+          // write is removed; entitlement comes from the TRIAL grant.
+          const { businessId, additionalDays, reason } = req.body
           if (!businessId) return res.status(400).json({ error: 'Business ID is required' })
           if (!additionalDays || additionalDays <= 0) return res.status(400).json({ error: 'Valid days required' })
-          const business = await prisma.business.findUnique({ where: { id: businessId } })
-          if (!business) return res.status(404).json({ error: 'Business not found' })
-          const currentTrialEnd = business.trialEndDate ?? new Date()
-          const newTrialEnd = new Date(currentTrialEnd.getTime() + additionalDays * 24 * 60 * 60 * 1000)
-          const result = await prisma.business.update({
+          if (!reason || typeof reason !== 'string' || reason.trim().length === 0) {
+            return res.status(400).json({ error: 'A reason is required to extend a trial' })
+          }
+          const business = await prisma.business.findUnique({
             where: { id: businessId },
-            data: { trialEndDate: newTrialEnd },
+            select: { id: true, trialEndDate: true },
           })
-          return res.status(200).json({ business: result })
+          if (!business) return res.status(404).json({ error: 'Business not found' })
+          const plan = await prisma.plan.findUnique({
+            where: { code: 'PROFESSIONAL' },
+            select: { id: true },
+          })
+          if (!plan) return res.status(500).json({ error: 'PROFESSIONAL plan not configured' })
+          const now = new Date()
+          const base = business.trialEndDate && business.trialEndDate > now ? business.trialEndDate : now
+          const newTrialEnd = new Date(base.getTime() + additionalDays * 24 * 60 * 60 * 1000)
+          try {
+            const grant = await EntitlementGrantService.createGrant({
+              businessId,
+              type: 'TRIAL',
+              planId: plan.id,
+              startDate: now,
+              endDate: newTrialEnd,
+              reason,
+              reference: 'operations-intelligence:extendTrial',
+              actorUserId: userId,
+            })
+            return res.status(200).json({ grant })
+          } catch (err: any) {
+            if (err?.name === 'EntitlementGrantError') {
+              const status = err.code === 'FORBIDDEN' ? 403 : err.code === 'NOT_FOUND' ? 404 : 400
+              return res.status(status).json({ error: err.message })
+            }
+            throw err
+          }
         }
         case 'addInternalNote': {
           const { partnershipId, note } = req.body

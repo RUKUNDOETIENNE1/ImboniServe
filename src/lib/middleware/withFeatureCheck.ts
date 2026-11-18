@@ -20,15 +20,103 @@ import {
   checkFeatureAccess,
   checkResourceLimit,
   createCommercialContext,
+  getEffectivePlanCode,
   logCommercialEvent,
   isInTrial,
   type CommercialContext,
+  type EntitlementGrantInfo,
   type ResourceType,
-  type SubscriptionStatus as AppSubscriptionStatus
+  type SubscriptionStatus
 } from '@/lib/commercial/commercial-policy'
-import type { PlanEntitlements } from '@/lib/plan-entitlements'
+import type { PlanCode, PlanEntitlements } from '@/lib/plan-entitlements'
 
 type ApiHandler = (req: NextApiRequest, res: NextApiResponse) => Promise<any> | any
+
+/**
+ * The data every commercial decision needs. Fetches the five most
+ * future-reaching subscription rows (furthest endDate first) so a stale
+ * terminal row cannot shadow a newer valid one, plus all non-revoked
+ * entitlement grants with their authorized plan scope.
+ */
+const COMMERCIAL_INCLUDE = {
+  plan: true,
+  subscriptions: {
+    orderBy: { endDate: 'desc' as const },
+    take: 5,
+    select: { status: true, startDate: true, endDate: true }
+  },
+  entitlementGrants: {
+    where: { revokedAt: null },
+    orderBy: { endDate: 'desc' as const },
+    take: 5,
+    select: {
+      type: true,
+      startDate: true,
+      endDate: true,
+      plan: { select: { code: true } }
+    }
+  }
+}
+
+type CommercialBusiness = {
+  trialEndDate: Date | null
+  plan: { code: string } | null
+  subscriptions: { status: string; startDate: Date; endDate: Date }[]
+  entitlementGrants: {
+    type: string
+    startDate: Date
+    endDate: Date
+    plan: { code: string } | null
+  }[]
+}
+
+/**
+ * Pick the subscription row that best represents the business's current
+ * billing state. Rows are already ordered by endDate desc; prefer one whose
+ * window is still open and whose status can carry entitlement meaning,
+ * otherwise take the first (most future-reaching) row for honest reporting.
+ */
+function selectCurrentSubscription(
+  subs: CommercialBusiness['subscriptions']
+): CommercialBusiness['subscriptions'][number] | null {
+  const now = new Date()
+  const entitled = subs.find(
+    s => s.endDate && now < new Date(s.endDate) &&
+      (s.status === 'ACTIVE' || s.status === 'CANCELLED' || s.status === 'TRIAL' || s.status === 'GRACE_PERIOD')
+  )
+  return entitled ?? subs[0] ?? null
+}
+
+/**
+ * Build the commercial context for a business. Fail-closed by
+ * construction: a missing subscription row maps to the explicit 'NONE'
+ * state — never to an implicit ACTIVE — and grant scopes come from the
+ * server-side plan relation, not client input.
+ */
+function buildCommercialContext(
+  business: CommercialBusiness,
+  isAdmin: boolean
+): CommercialContext {
+  const sub = selectCurrentSubscription(business.subscriptions ?? [])
+  const grants: EntitlementGrantInfo[] = (business.entitlementGrants ?? [])
+    .filter((g): g is typeof g & { plan: { code: string } } => g.plan != null)
+    .map(g => ({
+      type: g.type as EntitlementGrantInfo['type'],
+      planCode: g.plan.code as PlanCode,
+      startDate: g.startDate,
+      endDate: g.endDate
+    }))
+
+  return createCommercialContext({
+    planCode: business.plan!.code as PlanCode,
+    subscriptionStatus: (sub?.status as SubscriptionStatus) ?? 'NONE',
+    trialEndDate: business.trialEndDate,
+    subscriptionStartDate: sub?.startDate ?? null,
+    subscriptionEndDate: sub?.endDate ?? null,
+    entitlementGrants: grants,
+    isAdmin
+  })
+}
 
 /**
  * Middleware to enforce feature access
@@ -68,13 +156,10 @@ export function requiresFeature(feature: keyof PlanEntitlements) {
           })
         }
         
-        // Step 3: Load business and plan data
+        // Step 3: Load business, plan, subscription, and grant data
         const business = await prisma.business.findUnique({
           where: { id: businessId },
-          include: {
-            plan: true,
-            subscriptions: { orderBy: { createdAt: 'desc' }, take: 1, select: { status: true, endDate: true } },
-          }
+          include: COMMERCIAL_INCLUDE
         })
 
         if (!business) {
@@ -91,18 +176,10 @@ export function requiresFeature(feature: keyof PlanEntitlements) {
           })
         }
 
-        // Step 4: Create commercial context
+        // Step 4: Create commercial context (fail-closed: no implicit ACTIVE)
         const userRoles = (session.user as any)?.roles || []
         const isAdmin = userRoles.includes('ADMIN')
-
-        const latestSub = business.subscriptions?.[0]
-        const context: CommercialContext = createCommercialContext({
-          planCode: business.plan.code as any, // Type assertion safe because we control plan codes
-          subscriptionStatus: (latestSub?.status as AppSubscriptionStatus) || 'ACTIVE',
-          trialEndDate: business.trialEndDate,
-          subscriptionEndDate: latestSub?.endDate,
-          isAdmin
-        })
+        const context = buildCommercialContext(business, isAdmin)
         
         // Step 5: Check feature access via centralized policy
         const policyCheck = checkFeatureAccess(context, feature)
@@ -176,13 +253,10 @@ export function requiresActiveSubscription(handler: ApiHandler): ApiHandler {
         })
       }
       
-      // Step 3: Load business data
+      // Step 3: Load business, plan, subscription, and grant data
       const business = await prisma.business.findUnique({
         where: { id: businessId },
-        include: {
-          plan: true,
-          subscriptions: { orderBy: { createdAt: 'desc' }, take: 1, select: { status: true, endDate: true } },
-        }
+        include: COMMERCIAL_INCLUDE
       })
 
       if (!business || !business.plan) {
@@ -192,18 +266,16 @@ export function requiresActiveSubscription(handler: ApiHandler): ApiHandler {
         })
       }
 
-      // Step 4: Check subscription status
-      const now = new Date()
-      const inTrial = business.trialEndDate && now < business.trialEndDate
-      const latestSub = business.subscriptions?.[0]
-      const subStatus = (latestSub?.status as AppSubscriptionStatus) || 'ACTIVE'
-      const isActive = subStatus === 'ACTIVE'
+      // Step 4: Evaluate entitlement through the central policy (fail-closed)
+      const userRoles = (session.user as any)?.roles || []
+      const context = buildCommercialContext(business, userRoles.includes('ADMIN'))
+      const isActive = getEffectivePlanCode(context) !== null
 
-      if (!inTrial && !isActive) {
+      if (!isActive) {
         return res.status(402).json({
           error: 'Payment Required',
           message: 'Active subscription required',
-          subscriptionStatus: subStatus,
+          subscriptionStatus: context.subscriptionStatus,
           trialEndDate: business.trialEndDate
         })
       }
@@ -258,13 +330,10 @@ export function requiresResourceLimit(
           })
         }
         
-        // Step 3: Load business and plan data
+        // Step 3: Load business, plan, subscription, and grant data
         const business = await prisma.business.findUnique({
           where: { id: businessId },
-          include: {
-            plan: true,
-            subscriptions: { orderBy: { createdAt: 'desc' }, take: 1, select: { status: true, endDate: true } },
-          }
+          include: COMMERCIAL_INCLUDE
         })
 
         if (!business) {
@@ -281,18 +350,10 @@ export function requiresResourceLimit(
           })
         }
 
-        // Step 4: Create commercial context
+        // Step 4: Create commercial context (fail-closed: no implicit ACTIVE)
         const userRoles = (session.user as any)?.roles || []
         const isAdmin = userRoles.includes('ADMIN')
-
-        const latestSub = business.subscriptions?.[0]
-        const context: CommercialContext = createCommercialContext({
-          planCode: business.plan.code as any,
-          subscriptionStatus: (latestSub?.status as AppSubscriptionStatus) || 'ACTIVE',
-          trialEndDate: business.trialEndDate,
-          subscriptionEndDate: latestSub?.endDate,
-          isAdmin
-        })
+        const context = buildCommercialContext(business, isAdmin)
         
         // Step 5: Get current usage
         const currentUsage = await getCurrentUsage(businessId)
@@ -502,10 +563,7 @@ export async function getCommercialContext(
     
     const business = await prisma.business.findUnique({
       where: { id: businessId },
-      include: {
-        plan: true,
-        subscriptions: { orderBy: { createdAt: 'desc' }, take: 1, select: { status: true, endDate: true } },
-      }
+      include: COMMERCIAL_INCLUDE
     })
 
     if (!business || !business.plan) {
@@ -515,15 +573,7 @@ export async function getCommercialContext(
 
     const userRoles = (session.user as any)?.roles || []
     const isAdmin = userRoles.includes('ADMIN')
-
-    const latestSub = business.subscriptions?.[0]
-    return createCommercialContext({
-      planCode: business.plan.code as any,
-      subscriptionStatus: (latestSub?.status as AppSubscriptionStatus) || 'ACTIVE',
-      trialEndDate: business.trialEndDate,
-      subscriptionEndDate: latestSub?.endDate,
-      isAdmin
-    })
+    return buildCommercialContext(business, isAdmin)
     
   } catch (error) {
     console.error('[getCommercialContext] Error:', error)
