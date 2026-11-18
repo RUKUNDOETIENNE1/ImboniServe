@@ -4459,6 +4459,9 @@ model IdempotencyKey {
   requestBody  Json?
   responseBody Json?
   statusCode   Int?
+  // Set inside the order-creation transaction: lets a retry recover the
+  // committed Sale even if the process dies before storeResponse runs.
+  saleId       String?
   createdAt    DateTime @default(now())
   expiresAt    DateTime
 

@@ -1,23 +1,65 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { prisma } from '@/lib/prisma'
+import { withRateLimit } from '@/lib/middleware/withRateLimit'
+import { validateAccessToken } from '@/lib/services/qr-token.service'
+import { extractOrderAccessToken } from '@/lib/api/public-order-auth'
+import { getStaffBusinessId } from '@/lib/api/table-session-auth'
 import crypto from 'crypto'
 
 /**
- * Lock a seat for a user
- * Public endpoint - no auth required (customer-facing)
+ * Lock a seat for a user.
+ * Requires proof of legitimate presence at this business's venue — a valid,
+ * unconsumed QR order access token bound to the seat's business (the token is
+ * issued only after a valid signed QR scan) or a staff session for that
+ * business. Rate-limited per IP (in-memory, single-instance): seat squatting /
+ * lock spam protection for the supervised single-venue pilot. Not a
+ * distributed limiter — see docs/dbe environment checklist for scale
+ * requirements.
  */
-export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' })
   }
 
   const { seatId, tempId, tableSessionId } = req.body
 
-  if (!seatId || !tempId) {
+  if (typeof seatId !== 'string' || typeof tempId !== 'string' || !seatId || !tempId) {
     return res.status(400).json({ error: 'Seat ID and temp ID required' })
   }
 
   try {
+    // Resolve the seat's owning business — the authorization boundary.
+    const seat = await prisma.seat.findUnique({
+      where: { id: seatId },
+      select: { id: true, isActive: true, table: { select: { businessId: true } } },
+    })
+    if (!seat || !seat.isActive) {
+      return res.status(404).json({ error: 'Seat not found' })
+    }
+    const businessId = seat.table.businessId
+
+    // Authorization: an unused QR_IN_VENUE order token for THIS business
+    // (issued only after a valid signed QR scan at the venue) or a staff
+    // session of the same business. QR_REMOTE / guest-minted tokens are
+    // deliberately rejected — they do not prove physical presence.
+    let authorized = false
+    const token = extractOrderAccessToken(req)
+    if (token) {
+      try {
+        const claims = await validateAccessToken(token, businessId)
+        authorized = claims?.source === 'QR_IN_VENUE'
+      } catch {
+        authorized = false
+      }
+    }
+    if (!authorized) {
+      const staffBusinessId = await getStaffBusinessId(req, res)
+      authorized = staffBusinessId === businessId
+    }
+    if (!authorized) {
+      return res.status(401).json({ error: 'Valid order session or staff session required', code: 'UNAUTHORIZED' })
+    }
+
     // Use transaction with serializable isolation for race condition prevention
     const result = await prisma.$transaction(async (tx) => {
       // 1. Check if seat has active session
@@ -115,13 +157,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       })
     }
 
-    if (error.code === 'P2028') {
+    if (error.code === 'P2028' || error.code === 'P2034'
+        || /could not serialize|deadlock/i.test(String(error?.message || ''))) {
       return res.status(409).json({
         error: 'Seat is currently being selected. Please try again.',
-        code: 'TRANSACTION_TIMEOUT'
+        code: 'TRANSACTION_CONFLICT'
       })
     }
 
     return res.status(500).json({ error: 'Failed to lock seat' })
   }
 }
+
+export default withRateLimit(handler, { windowMs: 60 * 1000, maxRequests: 30 })
