@@ -12,9 +12,11 @@ const log = logger.child({ service: 'cron-subscription-expiry' })
  * Runs: Daily at 11:00 AM
  * Vercel Cron: 0 11 * * *
  *
- * Idempotent and concurrency-safe: the engine claims each row with a
- * conditional status update, so overlapping executions cannot
- * double-transition or double-audit a subscription.
+ * Sequential runs are idempotent (transitions are monotonic). The engine
+ * performs non-transactional findMany-then-update, so overlapping
+ * concurrent executions are NOT guaranteed safe — schedule this so it
+ * cannot overlap with subscription-reminders or other invokers. Engine
+ * CAS hardening is tracked separately.
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const cronSecret = process.env.CRON_SECRET
