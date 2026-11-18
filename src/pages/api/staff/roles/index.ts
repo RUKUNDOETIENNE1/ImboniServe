@@ -2,8 +2,14 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { prisma } from '@/lib/prisma'
 import { requirePermission } from '@/lib/middleware/permission.middleware'
 import { resolveBusinessContext } from '@/lib/api/business-context'
-import { listSystemRoles } from '@/lib/permissions/staff'
+import {
+  listSystemRoles,
+  getUserEffectivePermissions,
+  tenantBaseRoles,
+  validateCustomRolePermissions,
+} from '@/lib/permissions/staff'
 import { requiresFeature } from '@/lib/middleware/withFeatureCheck'
+import { SecurityEventService } from '@/lib/services/security-event.service'
 
 async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
   const ctx = await resolveBusinessContext(req, res)
@@ -32,6 +38,30 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
     const validBaseRoles = ['OWNER', 'MANAGER', 'CASHIER', 'FRONT_DESK', 'WAITER', 'KITCHEN_MANAGER']
     if (!validBaseRoles.includes(baseRole)) return res.status(400).json({ error: 'Invalid base role' })
 
+    // Grant-subset rule: the creator may only place permissions they
+    // effectively hold themselves. Computed from trusted server-side context —
+    // the request body's roles/businessId are never consulted.
+    const creatorPerms =
+      (req as any).userPermissions ??
+      (await getUserEffectivePermissions(userId, businessId, tenantBaseRoles(ctx.roles)))
+    const validation = validateCustomRolePermissions(permissions, creatorPerms)
+    if (!validation.ok) {
+      try {
+        await SecurityEventService.log({
+          userId,
+          eventType: 'PERMISSION_DENIED',
+          metadata: {
+            reason: 'custom_role_permissions',
+            detail: validation.reason,
+            offendingPath: validation.offendingPath,
+            url: req.url,
+            method: req.method,
+          },
+        })
+      } catch {}
+      return res.status(400).json({ error: 'Invalid role permissions', code: 'INVALID_ROLE_PERMISSIONS' })
+    }
+
     const slug = (key || name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')
     const existing = await prisma.staffRole.findUnique({ where: { businessId_key: { businessId, key: slug } } as any })
     if (existing) return res.status(400).json({ error: 'Role with this key already exists' })
@@ -47,7 +77,7 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
         baseRole: baseRole as any,
         isSystem: false,
         isActive: true,
-        permissions,
+        permissions: validation.permissions,
         createdByUserId: userId,
       },
       select: { id: true, key: true, name: true, description: true, color: true, icon: true, baseRole: true, isSystem: true, permissions: true },

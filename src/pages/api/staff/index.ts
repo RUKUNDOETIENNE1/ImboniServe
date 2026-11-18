@@ -6,6 +6,12 @@ import { SecurityEventService } from '@/lib/services/security-event.service'
 import { resolveBusinessContext } from '@/lib/api/business-context'
 import bcrypt from 'bcryptjs'
 import { requiresFeature } from '@/lib/middleware/withFeatureCheck'
+import {
+  isTenantAssignableRole,
+  getValidatedAssignableRole,
+  getUserEffectivePermissions,
+  tenantBaseRoles,
+} from '@/lib/permissions/staff'
 
 async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
   const ctx = await resolveBusinessContext(req, res)
@@ -68,6 +74,32 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
         return res.status(400).json({ error: 'Missing required fields' })
       }
 
+      if (!isTenantAssignableRole(role)) {
+        await SecurityEventService.log({ userId: actorId, eventType: 'PERMISSION_DENIED', metadata: { reason: 'staff_role_not_assignable', attemptedRole: String(role).slice(0, 64), url: req.url, method: req.method } })
+        return res.status(400).json({ error: 'Invalid role', code: 'INVALID_ROLE' })
+      }
+
+      const hasCustomRole = customRoleId !== undefined && customRoleId !== null && customRoleId !== ''
+      if (hasCustomRole) {
+        const actorPerms =
+          (req as any).userPermissions ??
+          (await getUserEffectivePermissions(actorId, businessId, tenantBaseRoles(creatorRoles)))
+        const assignable = await getValidatedAssignableRole(customRoleId, businessId, actorPerms)
+        if (!assignable.ok) {
+          await SecurityEventService.log({
+            userId: actorId,
+            eventType: 'PERMISSION_DENIED',
+            metadata: {
+              reason: `custom_role_${assignable.reason}`,
+              attemptedRole: String(customRoleId).slice(0, 64),
+              url: req.url,
+              method: req.method,
+            },
+          })
+          return res.status(400).json({ error: 'Invalid custom role', code: 'INVALID_CUSTOM_ROLE' })
+        }
+      }
+
       const existingUser = await prisma.user.findFirst({
         where: { OR: [{ email: email.toLowerCase() }, { phone }] },
         select: { id: true },
@@ -105,7 +137,7 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
         },
       })
 
-      if (customRoleId) {
+      if (hasCustomRole) {
         try {
           await prisma.userStaffRole.create({ data: { userId: newStaff.id, staffRoleId: customRoleId, businessId } })
         } catch (e) {

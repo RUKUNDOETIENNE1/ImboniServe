@@ -5,6 +5,12 @@ import { prisma } from '@/lib/prisma'
 import { SecurityEventService } from '@/lib/services/security-event.service'
 import bcrypt from 'bcryptjs'
 import { requiresFeature } from '@/lib/middleware/withFeatureCheck'
+import {
+  isTenantAssignableRole,
+  getValidatedAssignableRole,
+  getUserEffectivePermissions,
+  tenantBaseRoles,
+} from '@/lib/permissions/staff'
 
 async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
   const ctx = await resolveBusinessContext(req, res)
@@ -23,6 +29,10 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
     const targetIsOwner = (staffMember.roles as string[]).includes('OWNER')
     const actorIsOwner = actorRoles.includes('OWNER')
 
+    if ((req.method === 'PUT' || req.method === 'DELETE') && (staffMember.roles as string[]).includes('ADMIN') && !actorRoles.includes('ADMIN')) {
+      return res.status(403).json({ error: 'Platform administrator accounts cannot be managed here', code: 'PLATFORM_ACCOUNT_PROTECTED' })
+    }
+
     if (req.method === 'PUT') {
       const { name, email, phone, role, isActive, branchId, customRoleId, newPassword } = req.body as { name?: string; email?: string; phone?: string; role?: string; isActive?: boolean; branchId?: string; customRoleId?: string; newPassword?: string }
 
@@ -31,6 +41,41 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
       }
       if (targetIsOwner && !actorIsOwner) {
         return res.status(403).json({ error: 'Managers cannot modify the Owner' })
+      }
+
+      // A role the member already holds is left untouched (the staff form re-sends it on every edit);
+      // any other role must be on the tenant allow-list.
+      let roleChange: string | undefined
+      if (role !== undefined) {
+        const alreadyHeld = typeof role === 'string' && (staffMember.roles as string[]).includes(role)
+        if (isTenantAssignableRole(role)) {
+          roleChange = role
+        } else if (!alreadyHeld) {
+          await SecurityEventService.log({ userId: actorId, eventType: 'PERMISSION_DENIED', metadata: { reason: 'staff_role_not_assignable', targetUserId: staffId, attemptedRole: String(role).slice(0, 64), url: req.url, method: req.method } })
+          return res.status(400).json({ error: 'Invalid role', code: 'INVALID_ROLE' })
+        }
+      }
+
+      // null or '' clears the custom role (existing contract); anything else must be an active role of this business.
+      if (customRoleId !== undefined && customRoleId !== null && customRoleId !== '') {
+        const actorPerms =
+          (req as any).userPermissions ??
+          (await getUserEffectivePermissions(actorId, businessId, tenantBaseRoles(actorRoles)))
+        const assignable = await getValidatedAssignableRole(customRoleId, businessId, actorPerms)
+        if (!assignable.ok) {
+          await SecurityEventService.log({
+            userId: actorId,
+            eventType: 'PERMISSION_DENIED',
+            metadata: {
+              reason: `custom_role_${assignable.reason}`,
+              targetUserId: staffId,
+              attemptedRole: String(customRoleId).slice(0, 64),
+              url: req.url,
+              method: req.method,
+            },
+          })
+          return res.status(400).json({ error: 'Invalid custom role', code: 'INVALID_CUSTOM_ROLE' })
+        }
       }
 
       let passwordData: any = {}
@@ -48,7 +93,7 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
           ...(name ? { name } : {}),
           ...(email ? { email: email.toLowerCase() } : {}),
           ...(phone ? { phone } : {}),
-          ...(role ? { roles: [role] } : {}),
+          ...(roleChange ? { roles: [roleChange] } : {}),
           ...(typeof isActive === 'boolean' ? { isActive } : {}),
           ...(branchId !== undefined ? { primaryBranchId: branchId || null } : {}),
           ...passwordData,
