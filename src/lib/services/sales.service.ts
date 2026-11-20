@@ -145,18 +145,62 @@ export class SalesService {
 
   static async updateSale(id: string, input: UpdateSaleInput, businessId?: string) {
     // Validate business ownership if required
-    if (businessId) {
-      const existing = await prisma.sale.findUnique({
-        where: { id },
-        select: { businessId: true }
-      })
-      
-      if (!existing) {
-        throw new Error('Sale not found')
+    const existing = await prisma.sale.findUnique({
+      where: { id },
+      select: { businessId: true, paymentStatus: true, isPaid: true }
+    })
+
+    if (!existing) {
+      throw new Error('Sale not found')
+    }
+
+    if (businessId && existing.businessId !== businessId) {
+      throw new Error('Forbidden: Sale does not belong to this business')
+    }
+
+    // R8.2 / Option A: COMPLETED/PAID/REFUNDED are terminal payment states.
+    // A direct paymentStatus/isPaid write must never move a sale out of them
+    // (e.g. COMPLETED→FAILED, REFUNDED→PENDING). Non-financial fields
+    // (notes, paymentReference) remain editable. The only permitted
+    // "payment-shaped" write on a terminal sale is the idempotent
+    // COMPLETED+isPaid completion signal, which PaymentCompletionService
+    // no-ops on anyway.
+    const touchesPaymentState = input.paymentStatus !== undefined || input.isPaid !== undefined
+    const isTerminalPayment =
+      existing.paymentStatus === 'COMPLETED' ||
+      existing.paymentStatus === 'PAID' ||
+      existing.paymentStatus === 'REFUNDED'
+    if (touchesPaymentState && isTerminalPayment) {
+      const isIdempotentCompletion =
+        existing.paymentStatus === 'COMPLETED' &&
+        input.paymentStatus === 'COMPLETED' &&
+        input.isPaid === true
+      if (!isIdempotentCompletion) {
+        throw new Error('Cannot modify the payment status of a completed, paid, or refunded order')
       }
-      
-      if (existing.businessId !== businessId) {
-        throw new Error('Forbidden: Sale does not belong to this business')
+    }
+
+    // Refunds on the INTOUCH rail must go through RefundService (PaymentRefund
+    // record + ledger reversal + commission clawback). Sales without a
+    // refundable INTOUCH transaction (cash, mobile-money draft, etc.) have no
+    // canonical refund path — manual REFUNDED marking remains their only
+    // recourse, so it is allowed there.
+    if (input.paymentStatus === 'REFUNDED') {
+      const existingFull = await prisma.sale.findUnique({
+        where: { id },
+        select: { paymentTransactionId: true },
+      })
+      const linkedTx = existingFull?.paymentTransactionId
+        ? await prisma.paymentTransaction.findUnique({
+            where: { id: existingFull.paymentTransactionId },
+            select: { gateway: true },
+          })
+        : await prisma.paymentTransaction.findFirst({
+            where: { referenceId: id, businessId: existing!.businessId },
+            select: { gateway: true },
+          })
+      if (linkedTx?.gateway === 'INTOUCH') {
+        throw new Error('Use the refund endpoint to refund an order')
       }
     }
 
@@ -224,7 +268,14 @@ export class SalesService {
     if (existing.isPaid || existing.paymentStatus === 'COMPLETED' || existing.paymentStatus === 'PAID') {
       throw new Error('Cannot cancel paid orders. Process refund first.')
     }
-    
+
+    // R8.2 / Option A: REFUNDED is terminal — cancelling would overwrite the
+    // refund state (paymentStatus REFUNDED → CANCELLED) and lose the record
+    // that money was returned. A refunded order is permanently closed.
+    if (existing.paymentStatus === 'REFUNDED') {
+      throw new Error('Cannot cancel a refunded order. It is permanently closed.')
+    }
+
     // Prevent double-cancellation
     if (existing.status === 'CANCELLED') {
       throw new Error('Order is already cancelled')
@@ -284,6 +335,12 @@ export class SalesService {
       // Block deletion of paid orders (safety guard)
       if (existing.isPaid || existing.paymentStatus === 'COMPLETED' || existing.paymentStatus === 'PAID') {
         throw new Error('Cannot delete paid orders. Use cancellation with refund instead.')
+      }
+
+      // R8.2 / Option A: a refunded order carries financial history — never
+      // hard-delete it.
+      if (existing.paymentStatus === 'REFUNDED') {
+        throw new Error('Cannot delete a refunded order. It is permanently closed.')
       }
     }
 

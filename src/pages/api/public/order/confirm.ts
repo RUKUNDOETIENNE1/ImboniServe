@@ -33,7 +33,8 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       select: {
         id: true,
         status: true,
-        customerConfirmedAt: true
+        customerConfirmedAt: true,
+        paymentStatus: true
       }
     })
 
@@ -43,6 +44,12 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
 
     if (sale.customerConfirmedAt) {
       return res.status(400).json({ error: 'Order already confirmed' })
+    }
+
+    // R9 / Option A: a refunded order is permanently closed — it must never
+    // be re-confirmed, re-dispatched to the kitchen, or reopened.
+    if (sale.paymentStatus === 'REFUNDED') {
+      return res.status(409).json({ error: 'This order has been refunded and is permanently closed' })
     }
 
     if (!confirmed) {

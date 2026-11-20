@@ -53,10 +53,27 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     if (orderId) {
       const sale = await prisma.sale.findFirst({
         where: { id: orderId, businessId: ctx.businessId },
-        select: { id: true, totalAmountCents: true },
+        select: { id: true, totalAmountCents: true, paymentStatus: true },
       })
       if (!sale) {
         return res.status(404).json(errorResponse('Order not found for this business'))
+      }
+      // R8.1 / Option A: a fully refunded order is permanently closed. A new
+      // purchase requires a new order — never reopen or re-pay this one.
+      // Rejected before any PaymentTransaction or provider call is created.
+      if (sale.paymentStatus === 'REFUNDED') {
+        return res.status(409).json(errorResponse(
+          'This order has been refunded and is permanently closed. Please create a new order to make another purchase.',
+          { code: 'ORDER_REFUNDED_CLOSED' }
+        ))
+      }
+      // R9: an already-paid order cannot be meaningfully re-paid — the
+      // completion path would no-op while the customer is charged again.
+      if (sale.paymentStatus === 'COMPLETED' || sale.paymentStatus === 'PAID') {
+        return res.status(409).json(errorResponse(
+          'This order is already paid. Please create a new order for another purchase.',
+          { code: 'ORDER_ALREADY_PAID' }
+        ))
       }
       saleOrderAmountCents = sale.totalAmountCents
     }

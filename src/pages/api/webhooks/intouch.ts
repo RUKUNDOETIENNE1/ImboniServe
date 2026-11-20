@@ -317,8 +317,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // reservation, tap-and-leave), update PaymentTransaction status directly.
     // This preserves the existing behavior for non-sale payment flows.
     if (!saleCompletedViaCanonicalPath) {
-      await prisma.paymentTransaction.update({
-        where: { id: transaction.id },
+      // R8.2: CAS guard — SUCCESS and REFUNDED are terminal. A stale or
+      // replayed provider status must never regress them (e.g. a delayed
+      // FAILED arriving after SUCCESS). Billing event fires only when the
+      // status actually transitioned.
+      const statusClaim = await prisma.paymentTransaction.updateMany({
+        where: {
+          id: transaction.id,
+          status: { notIn: [PaymentTransactionStatus.SUCCESS, PaymentTransactionStatus.REFUNDED] },
+        },
         data: {
           status: mappedStatus,
           paidAt: mappedStatus === PaymentTransactionStatus.SUCCESS ? webhookPayload.timestamp : null,
@@ -329,6 +336,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         },
       })
 
+      if (statusClaim.count === 0) {
+        console.log('[InTouch Webhook] Ignoring stale status on terminal transaction:', {
+          id: transaction.id,
+          currentStatus: transaction.status,
+          incoming: mappedStatus,
+        })
+      } else {
       // Log billing event for transaction result
       const eventType: BillingEventType =
         mappedStatus === PaymentTransactionStatus.SUCCESS
@@ -345,6 +359,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         eventType,
         metadata: webhookPayload.rawPayload as any,
       })
+      }
     }
 
     counter('webhook_processed_total', 'Webhooks processed').inc({ provider: 'intouch', status: mappedStatus })

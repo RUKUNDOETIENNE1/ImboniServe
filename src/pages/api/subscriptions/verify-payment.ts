@@ -168,23 +168,38 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         success: verificationResponse.success,
       })
 
-      // Update transaction status
+      // Update transaction status — R8.2: SUCCESS and REFUNDED are terminal;
+      // a stale provider response must never regress them (mirrors the
+      // INTOUCH branch's REFUNDED invariant, extended to SUCCESS).
       const mappedStatus = mapTransactionStatus(verificationResponse.status)
-      await prisma.paymentTransaction.update({
-        where: { id: transaction.id },
-        data: {
-          status: mappedStatus,
-          paidAt: verificationResponse.paidAt,
-          rawStatus: verificationResponse.metadata,
-        },
-      })
+      const txStatus = transaction.status as PaymentTransactionStatus
+      const isTerminal =
+        txStatus === PaymentTransactionStatus.SUCCESS ||
+        txStatus === PaymentTransactionStatus.REFUNDED
+      if (isTerminal && mappedStatus !== txStatus) {
+        console.log('[Subscription Payment] Ignoring stale provider status on terminal transaction:', {
+          transactionId: transaction.id,
+          current: transaction.status,
+          incoming: mappedStatus,
+        })
+        currentStatus = transaction.status
+      } else {
+        await prisma.paymentTransaction.update({
+          where: { id: transaction.id },
+          data: {
+            status: mappedStatus,
+            paidAt: verificationResponse.paidAt,
+            rawStatus: verificationResponse.metadata,
+          },
+        })
 
-      await ensurePaymentLedgerEvent(transaction.id, mappedStatus, {
-        source: 'subscriptions/verify-payment',
-        provider: transaction.gateway,
-      })
+        await ensurePaymentLedgerEvent(transaction.id, mappedStatus, {
+          source: 'subscriptions/verify-payment',
+          provider: transaction.gateway,
+        })
 
-      currentStatus = mappedStatus
+        currentStatus = mappedStatus
+      }
     }
 
     // If payment successful, activate subscription

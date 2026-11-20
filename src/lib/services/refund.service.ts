@@ -194,11 +194,27 @@ export class RefundService {
         where: { id: tx.id },
         data: fully ? { status: 'REFUNDED' } : {},
       })
-      if (fully && tx.sale?.id) {
-        await trx.sale.update({
-          where: { id: tx.sale.id },
-          data: { paymentStatus: 'REFUNDED' as any, isPaid: false },
-        })
+      if (fully) {
+        // R9/F1: the canonical sale link is Sale.paymentTransactionId, but
+        // the intouch/initiate rail stores the Sale id in referenceId and
+        // never sets that FK. Resolve the same fallback the InTouch webhook
+        // uses (id + businessId scoped) so a refunded order is actually
+        // marked REFUNDED — otherwise Option-A guards downstream never fire
+        // and no path can close the order.
+        let saleId = tx.sale?.id ?? null
+        if (!saleId && tx.referenceId) {
+          const linked = await trx.sale.findFirst({
+            where: { id: tx.referenceId, businessId: tx.businessId },
+            select: { id: true },
+          })
+          saleId = linked?.id ?? null
+        }
+        if (saleId) {
+          await trx.sale.update({
+            where: { id: saleId },
+            data: { paymentStatus: 'REFUNDED' as any, isPaid: false },
+          })
+        }
       }
       if (fully && tx.marketplaceOrderId) {
         await trx.marketplaceOrder.update({
