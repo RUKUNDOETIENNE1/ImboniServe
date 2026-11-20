@@ -90,8 +90,8 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       ? 'PENDING'
       : 'FAILED'
 
-    // Update payment if status changed
-    if (newStatus !== payment.status) {
+    // Update payment if status changed — R7.1: never overwrite REFUNDED.
+    if (payment.status !== 'REFUNDED' && newStatus !== payment.status) {
       await prisma.paymentTransaction.update({
         where: { id: payment.id },
         data: {

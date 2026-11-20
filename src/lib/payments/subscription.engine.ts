@@ -547,12 +547,14 @@ export class SubscriptionEngine {
     const base = subscription.endDate > now ? subscription.endDate : now
     const { endDate, nextBillingDate } = this.calculateSubscriptionDates(base, billingCycle)
 
-    const claimSub = await trx.subscription.updateMany({
-      where: {
-        id: subscription.id,
-        status: subscription.status,
-        endDate: subscription.endDate,
-      },
+    let claimSub
+    try {
+      claimSub = await trx.subscription.updateMany({
+        where: {
+          id: subscription.id,
+          status: subscription.status,
+          endDate: subscription.endDate,
+        },
       data: {
         status: SubscriptionStatus.ACTIVE,
         planId: plan.id,
@@ -565,6 +567,15 @@ export class SubscriptionEngine {
         isAutoRenew: true,
       },
     })
+    } catch (e: any) {
+      // R7.2: flipping a non-ACTIVE row to ACTIVE can hit the partial unique
+      // index when another ACTIVE subscription already exists — surface it
+      // as a conflict so the caller retries onto current state.
+      if (e?.code === 'P2002') {
+        throw new SubscriptionConflictError(subscription.id)
+      }
+      throw e
+    }
     if (claimSub.count === 0) {
       throw new SubscriptionConflictError(subscription.id)
     }

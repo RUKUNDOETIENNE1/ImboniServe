@@ -92,8 +92,10 @@ export class PaymentCompletionService {
         // 1a. Update Sale → COMPLETED (idempotent via updateMany guard)
         // GPV-D010 FIX: Also set status='COMPLETED' so dashboard revenue queries
         // (which filter by status='COMPLETED') include paid orders.
+        // R7.1: REFUNDED is terminal — a stale/replayed SUCCESS must never
+        // resurrect a refunded sale back to COMPLETED.
         const saleUpdate = await tx.sale.updateMany({
-          where: { id: saleId, paymentStatus: { not: 'COMPLETED' } },
+          where: { id: saleId, paymentStatus: { notIn: ['COMPLETED', 'REFUNDED'] } },
           data: {
             status: 'COMPLETED',
             paymentStatus: 'COMPLETED',
@@ -127,9 +129,10 @@ export class PaymentCompletionService {
         effectiveTxnId = paymentTransactionId || saleRow.paymentTransactionId || null
 
         // 1c. Update PaymentTransaction → SUCCESS (idempotent via updateMany guard)
+        // R7.1: REFUNDED is terminal — never overwrite it with SUCCESS.
         if (effectiveTxnId) {
           await tx.paymentTransaction.updateMany({
-            where: { id: effectiveTxnId, status: { not: 'SUCCESS' } },
+            where: { id: effectiveTxnId, status: { notIn: ['SUCCESS', 'REFUNDED'] } },
             data: {
               status: 'SUCCESS',
               paidAt: new Date(),
@@ -483,17 +486,18 @@ export class PaymentCompletionService {
 
     // 1. Update Sale → FAILED (idempotent)
     await prisma.sale.updateMany({
-      where: { id: saleId, paymentStatus: { notIn: ['FAILED', 'CANCELLED', 'COMPLETED'] } },
+      where: { id: saleId, paymentStatus: { notIn: ['FAILED', 'CANCELLED', 'COMPLETED', 'REFUNDED'] } },
       data: {
         paymentStatus: 'FAILED',
         updatedAt: new Date(),
       },
     })
 
+
     // 2. Update PaymentTransaction → FAILED (idempotent)
     if (paymentTransactionId) {
       await prisma.paymentTransaction.updateMany({
-        where: { id: paymentTransactionId, status: { notIn: ['FAILED', 'SUCCESS', 'CANCELLED'] } },
+        where: { id: paymentTransactionId, status: { notIn: ['FAILED', 'SUCCESS', 'CANCELLED', 'REFUNDED'] } },
         data: {
           status: 'FAILED',
           updatedAt: new Date(),

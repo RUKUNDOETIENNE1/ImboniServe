@@ -106,7 +106,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     const updatedTx = await prisma.paymentTransaction.updateMany({
-      where: { id: transaction.id, status: { not: 'SUCCESS' } },
+      where: { id: transaction.id, status: { notIn: ['SUCCESS', 'REFUNDED'] } },
       data: txUpdate
     })
 

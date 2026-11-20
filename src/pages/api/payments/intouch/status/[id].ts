@@ -42,8 +42,10 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       return res.status(403).json(errorResponse('Access denied'))
     }
 
-    // If already completed or failed, return current status
-    if (payment.status === 'SUCCESS' || payment.status === 'FAILED') {
+    // If already completed, failed or refunded, return current status.
+    // R7.1: REFUNDED is terminal — a stale provider SUCCESS must not
+    // resurrect the transaction.
+    if (payment.status === 'SUCCESS' || payment.status === 'FAILED' || payment.status === 'REFUNDED') {
       return res.status(200).json(
         successResponse({
           paymentId: payment.id,

@@ -47,7 +47,8 @@ export class TapLeaveFinalizationService {
     await DiningSessionSlipService.markPaymentConfirmed(slipId, payment.id)
 
     // Update all orders as paid (idempotent)
-    await prisma.sale.updateMany({ where: { tableSessionId: sessionId }, data: { paymentStatus: 'PAID' as any, isPaid: true } })
+    // R7.1: never resurrect REFUNDED/PAID/COMPLETED session sales.
+    await prisma.sale.updateMany({ where: { tableSessionId: sessionId, paymentStatus: { notIn: ['PAID', 'REFUNDED', 'COMPLETED'] as any } }, data: { paymentStatus: 'PAID' as any, isPaid: true } })
 
     // Get slip & orders
     const slip = await DiningSessionSlipService.getSlipById(slipId)
