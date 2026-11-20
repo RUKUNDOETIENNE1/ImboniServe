@@ -93,25 +93,45 @@ export class SubscriptionEngine {
         const start = startDate || new Date()
         const { endDate, nextBillingDate } = this.calculateSubscriptionDates(start, billingCycle)
 
-        const subscription = await trx.subscription.create({
-          data: {
-            businessId,
-            planId,
-            status: SubscriptionStatus.ACTIVE,
-            amountCents: requiredCents,
-            currency: transaction.currency,
-            paymentMethod: transaction.paymentMethod,
-            paymentReference: transaction.transactionId,
-            startDate: start,
-            endDate,
-            nextBillingDate,
-            isAutoRenew: true,
-          },
-        })
+        let subscription
+        try {
+          subscription = await trx.subscription.create({
+            data: {
+              businessId,
+              planId,
+              status: SubscriptionStatus.ACTIVE,
+              amountCents: requiredCents,
+              currency: transaction.currency,
+              paymentMethod: transaction.paymentMethod,
+              paymentReference: transaction.transactionId,
+              startDate: start,
+              endDate,
+              nextBillingDate,
+              isAutoRenew: true,
+            },
+          })
+        } catch (createError: any) {
+          // R6.3: the partial unique index (one ACTIVE per business) makes a
+          // concurrent first-activation loser fail here — treat as conflict
+          // so the caller retries and routes onto the winner's row.
+          if (createError?.code === 'P2002') {
+            throw new SubscriptionConflictError(businessId)
+          }
+          throw createError
+        }
 
         // Atomic claim: exactly one execution links this payment.
+        // R6.2: the claim also requires the payment to still be SUCCESS with
+        // the same refundedAmountCents read earlier — a refund committing
+        // between the read and this claim makes it match zero rows instead
+        // of extending a subscription on refunded/under-covered money.
         const claim = await trx.paymentTransaction.updateMany({
-          where: { id: paymentTransactionId, subscriptionId: null },
+          where: {
+            id: paymentTransactionId,
+            subscriptionId: null,
+            status: PaymentTransactionStatus.SUCCESS,
+            refundedAmountCents: transaction.refundedAmountCents,
+          },
           data: { subscriptionId: subscription.id },
         })
         if (claim.count === 0) {
@@ -192,6 +212,10 @@ export class SubscriptionEngine {
         if (subscription) {
           return { success: true, subscription, alreadyActivated: true }
         }
+        // R6.2: claim matched zero rows but no winner linked the payment —
+        // the transaction's state changed under us (e.g. refunded). Explicit
+        // rejection, never a silent success.
+        return { success: false, error: 'payment_state_changed_concurrently' }
       }
       console.error('[SubscriptionEngine] Activation error:', error)
       return {
@@ -320,12 +344,154 @@ export class SubscriptionEngine {
         if (subscription) {
           return { success: true, subscription, alreadyRenewed: true }
         }
+        // R6.2: same explicit rejection as activation when no winner exists.
+        return { success: false, error: 'payment_state_changed_concurrently' }
       }
       console.error('[SubscriptionEngine] Renewal error:', error)
       return {
         success: false,
         error: error.message,
       }
+    }
+  }
+
+  /**
+   * R6.1: extend a subscription for a payment transaction that was ALREADY
+   * linked to the subscription at invoice creation (e.g. IremboPay invoices
+   * store subscriptionId up front). The engine's claim-based paths require
+   * subscriptionId NULL, so pre-linked provider payments need this sibling
+   * path — same CAS extension, same coverage check, plus idempotency so a
+   * replayed provider callback cannot extend twice.
+   *
+   * Caller MUST have already verified the payment with the provider
+   * (signature + server-to-server status). This method re-checks the
+   * stored transaction state inside the transaction.
+   */
+  static async extendLinkedSubscriptionPayment(request: {
+    paymentTransactionId: string
+    billingCycle: BillingCycle
+  }) {
+    const { paymentTransactionId, billingCycle } = request
+
+    try {
+      const outcome = await this.withSubscriptionConflictRetry(() => prisma.$transaction(async (trx) => {
+        const transaction = await trx.paymentTransaction.findUnique({
+          where: { id: paymentTransactionId },
+        })
+        if (!transaction) {
+          return { rejected: 'payment_not_found' as const }
+        }
+        if (transaction.status === PaymentTransactionStatus.REFUNDED) {
+          return { rejected: 'payment_refunded' as const }
+        }
+        if (transaction.status !== PaymentTransactionStatus.SUCCESS) {
+          return { rejected: 'payment_not_successful' as const }
+        }
+        if (!transaction.subscriptionId) {
+          return { rejected: 'payment_not_linked' as const }
+        }
+
+        const subscription = await trx.subscription.findUnique({
+          where: { id: transaction.subscriptionId },
+          include: { plan: true },
+        })
+        if (!subscription) {
+          return { rejected: 'subscription_not_found' as const }
+        }
+        // Tenant boundary: the linked subscription must belong to the
+        // payment's business — a mismatched link is rejected, never extended.
+        if (subscription.businessId !== transaction.businessId) {
+          return { rejected: 'tenant_mismatch' as const }
+        }
+        // Never resurrect an admin suspension on payment evidence alone.
+        if (subscription.status === SubscriptionStatus.SUSPENDED) {
+          return { rejected: 'subscription_suspended' as const }
+        }
+
+        // Idempotency: this exact payment already produced an extension —
+        // either it is the subscription's latest paymentReference, or a
+        // SUBSCRIPTION_RENEWED billing event already exists for it. Both
+        // checks run inside the retried transaction so a CAS-loser retry
+        // observes the winner's markers and no-ops instead of double-extending.
+        if (subscription.paymentReference === transaction.transactionId) {
+          return { subscription, alreadyApplied: true as const }
+        }
+        const priorEvent = await trx.billingEvent.findFirst({
+          where: {
+            paymentTransactionId: transaction.id,
+            eventType: BillingEventType.SUBSCRIPTION_RENEWED,
+          },
+          select: { id: true },
+        })
+        if (priorEvent) {
+          return { subscription, alreadyApplied: true as const }
+        }
+
+        const business = await trx.business.findUnique({
+          where: { id: subscription.businessId },
+        })
+        const requiredCents = this.computeSubscriptionPriceCents(
+          subscription.plan, billingCycle, business,
+        )
+        const netPaidCents = transaction.amountCents - transaction.refundedAmountCents
+        if (netPaidCents < requiredCents) {
+          return { rejected: 'insufficient_coverage' as const, requiredCents, netPaidCents }
+        }
+
+        const extended = await this.casExtendSubscriptionRow(
+          trx, subscription, subscription.plan, transaction, requiredCents, billingCycle,
+        )
+        return { subscription: extended, alreadyApplied: false as const, requiredCents }
+      }))
+
+      if ('rejected' in outcome) {
+        return {
+          success: false,
+          error: outcome.rejected,
+          ...('requiredCents' in outcome ? { requiredCents: outcome.requiredCents, netPaidCents: outcome.netPaidCents } : {}),
+        }
+      }
+
+      if (!outcome.alreadyApplied) {
+        await this.logAuditEvent({
+          eventType: AuditEventType.SUBSCRIPTION_RENEWED,
+          businessId: outcome.subscription.businessId,
+          subscriptionId: outcome.subscription.id,
+          transactionId: paymentTransactionId,
+          metadata: {
+            billingCycle,
+            amountCents: (outcome as any).requiredCents,
+            via: 'extendLinkedSubscriptionPayment',
+            newEndDate: outcome.subscription.endDate,
+          },
+          timestamp: new Date(),
+        })
+        await logBillingEvent({
+          businessId: outcome.subscription.businessId,
+          subscriptionId: outcome.subscription.id,
+          paymentTransactionId,
+          eventType: BillingEventType.SUBSCRIPTION_RENEWED,
+          metadata: {
+            billingCycle,
+            amountCents: (outcome as any).requiredCents,
+            currency: outcome.subscription.currency,
+            newEndDate: outcome.subscription.endDate,
+            via: 'extendLinkedSubscriptionPayment',
+          },
+        })
+      }
+
+      return {
+        success: true,
+        subscription: outcome.subscription,
+        alreadyApplied: outcome.alreadyApplied,
+      }
+    } catch (error: any) {
+      if (error instanceof SubscriptionConflictError) {
+        return { success: false, error: 'subscription_concurrently_modified' }
+      }
+      console.error('[SubscriptionEngine] Linked-payment extension error:', error)
+      return { success: false, error: error.message }
     }
   }
 
@@ -343,24 +509,44 @@ export class SubscriptionEngine {
     requiredCents: number,
   ) {
     // Atomic claim: exactly one execution links this payment to the sub.
+    // R6.2: same status/refund guard as the activation claim.
     const claim = await trx.paymentTransaction.updateMany({
-      where: { id: transaction.id, subscriptionId: null },
+      where: {
+        id: transaction.id,
+        subscriptionId: null,
+        status: PaymentTransactionStatus.SUCCESS,
+        refundedAmountCents: transaction.refundedAmountCents,
+      },
       data: { subscriptionId: subscription.id },
     })
     if (claim.count === 0) {
       throw new ActivationLostError()
     }
 
+    return this.casExtendSubscriptionRow(
+      trx, subscription, plan, transaction, requiredCents, billingCycle,
+    )
+  }
+
+  /**
+   * R5.1/R6 shared CAS extension: applies the renewal only while the
+   * subscription still matches the state read inside this transaction.
+   * A concurrent writer (renewal, expiry, cancel, suspend, callback)
+   * changes status/endDate → zero rows → SubscriptionConflictError → the
+   * caller's transaction rolls back and retries on fresh state.
+   */
+  private static async casExtendSubscriptionRow(
+    trx: Prisma.TransactionClient,
+    subscription: Pick<Subscription, 'id' | 'endDate' | 'status'>,
+    plan: { id: string },
+    transaction: PaymentTransaction,
+    requiredCents: number,
+    billingCycle: BillingCycle,
+  ): Promise<Subscription> {
     const now = new Date()
     const base = subscription.endDate > now ? subscription.endDate : now
     const { endDate, nextBillingDate } = this.calculateSubscriptionDates(base, billingCycle)
 
-    // R5.1 CAS: the extension is applied only if the subscription still
-    // matches the state this transaction read (status + endDate). A
-    // concurrent renewal, expiry transition, cancel or suspend changes at
-    // least one of those fields, so the loser's update matches zero rows,
-    // the transaction rolls back (payment claim undone) and the caller
-    // retries against fresh state.
     const claimSub = await trx.subscription.updateMany({
       where: {
         id: subscription.id,
