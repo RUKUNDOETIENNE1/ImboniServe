@@ -27,7 +27,9 @@ export class SubscriptionEngine {
       // The conditional updateMany on subscriptionId IS NULL is the
       // single-activation invariant — a concurrent loser re-reads the
       // winner's subscription instead of creating an orphan.
-      const outcome = await prisma.$transaction(async (trx) => {
+      // R5.1: retried once on SubscriptionConflictError — a concurrent
+      // writer changed the target subscription between read and CAS.
+      const outcome = await this.withSubscriptionConflictRetry(() => prisma.$transaction(async (trx) => {
         const transaction = await trx.paymentTransaction.findUnique({
           where: { id: paymentTransactionId },
         })
@@ -123,7 +125,7 @@ export class SubscriptionEngine {
         })
 
         return { subscription, alreadyActivated: false as const, requiredCents }
-      })
+      }))
 
       if ('rejected' in outcome) {
         return {
@@ -208,7 +210,8 @@ export class SubscriptionEngine {
     const { subscriptionId, paymentTransactionId, billingCycle } = request
 
     try {
-      const outcome = await prisma.$transaction(async (trx) => {
+      // R5.1: retried once on SubscriptionConflictError (see activateSubscription).
+      const outcome = await this.withSubscriptionConflictRetry(() => prisma.$transaction(async (trx) => {
         const subscription = await trx.subscription.findUnique({
           where: { id: subscriptionId },
           include: { plan: true },
@@ -261,7 +264,7 @@ export class SubscriptionEngine {
           trx, transaction, subscription, subscription.plan, cycle, requiredCents,
         )
         return { subscription: renewed, alreadyRenewed: false as const, cycle, requiredCents }
-      })
+      }))
 
       if ('rejected' in outcome) {
         return {
@@ -352,8 +355,18 @@ export class SubscriptionEngine {
     const base = subscription.endDate > now ? subscription.endDate : now
     const { endDate, nextBillingDate } = this.calculateSubscriptionDates(base, billingCycle)
 
-    return trx.subscription.update({
-      where: { id: subscription.id },
+    // R5.1 CAS: the extension is applied only if the subscription still
+    // matches the state this transaction read (status + endDate). A
+    // concurrent renewal, expiry transition, cancel or suspend changes at
+    // least one of those fields, so the loser's update matches zero rows,
+    // the transaction rolls back (payment claim undone) and the caller
+    // retries against fresh state.
+    const claimSub = await trx.subscription.updateMany({
+      where: {
+        id: subscription.id,
+        status: subscription.status,
+        endDate: subscription.endDate,
+      },
       data: {
         status: SubscriptionStatus.ACTIVE,
         planId: plan.id,
@@ -365,6 +378,13 @@ export class SubscriptionEngine {
         nextBillingDate,
         isAutoRenew: true,
       },
+    })
+    if (claimSub.count === 0) {
+      throw new SubscriptionConflictError(subscription.id)
+    }
+
+    return trx.subscription.findUniqueOrThrow({
+      where: { id: subscription.id },
     })
   }
 
@@ -381,13 +401,29 @@ export class SubscriptionEngine {
         throw new Error('Subscription not found')
       }
 
-      const updatedSubscription = await prisma.subscription.update({
-        where: { id: subscriptionId },
+      // R5.1 CAS: cancel only while the row still matches the read state.
+      // A concurrent renewal/cancel/suspend/expiry transition makes this
+      // match zero rows — return an explicit conflict instead of silently
+      // overwriting newer state (e.g. a just-paid extension).
+      const cancelClaim = await prisma.subscription.updateMany({
+        where: {
+          id: subscriptionId,
+          status: subscription.status,
+          endDate: subscription.endDate,
+        },
         data: {
           status: SubscriptionStatus.CANCELLED,
           isAutoRenew: false,
-          updatedAt: new Date(),
         },
+      })
+      if (cancelClaim.count === 0) {
+        return {
+          success: false,
+          error: 'subscription_concurrently_modified',
+        }
+      }
+      const updatedSubscription = await prisma.subscription.findUniqueOrThrow({
+        where: { id: subscriptionId },
       })
 
       await this.logAuditEvent({
@@ -435,12 +471,25 @@ export class SubscriptionEngine {
         throw new Error('Subscription not found')
       }
 
-      const updatedSubscription = await prisma.subscription.update({
-        where: { id: subscriptionId },
+      // R5.1 CAS: same read-state guard as cancelSubscription.
+      const suspendClaim = await prisma.subscription.updateMany({
+        where: {
+          id: subscriptionId,
+          status: subscription.status,
+          endDate: subscription.endDate,
+        },
         data: {
           status: SubscriptionStatus.SUSPENDED,
-          updatedAt: new Date(),
         },
+      })
+      if (suspendClaim.count === 0) {
+        return {
+          success: false,
+          error: 'subscription_concurrently_modified',
+        }
+      }
+      const updatedSubscription = await prisma.subscription.findUniqueOrThrow({
+        where: { id: subscriptionId },
       })
 
       await this.logAuditEvent({
@@ -495,11 +544,24 @@ export class SubscriptionEngine {
         },
       })
 
+      let processed = 0
+      let graceExpiredCount = 0
+
       for (const subscription of graceExpired) {
-        await prisma.subscription.update({
-          where: { id: subscription.id },
+        // R5.1 CAS: transition only if the row still matches the state read
+        // above. A concurrent renewal (status/endDate change), another cron
+        // invoker, or a cancel/suspend makes this match zero rows — skip
+        // silently instead of double-auditing or clobbering newer state.
+        const transitioned = await prisma.subscription.updateMany({
+          where: {
+            id: subscription.id,
+            status: SubscriptionStatus.GRACE_PERIOD,
+            endDate: subscription.endDate,
+          },
           data: { status: SubscriptionStatus.EXPIRED },
         })
+        if (transitioned.count === 0) continue
+        graceExpiredCount++
 
         await this.logAuditEvent({
           eventType: AuditEventType.SUBSCRIPTION_EXPIRED,
@@ -525,12 +587,26 @@ export class SubscriptionEngine {
         const gracePeriodEnd = new Date(subscription.endDate)
         gracePeriodEnd.setDate(gracePeriodEnd.getDate() + 3)
 
-        if (now < gracePeriodEnd) {
-          await prisma.subscription.update({
-            where: { id: subscription.id },
-            data: { status: SubscriptionStatus.GRACE_PERIOD },
-          })
+        // R5.1 CAS: claim the row only while it still matches the read
+        // state (ACTIVE + same endDate). A renewal that committed between
+        // the findMany and this update changes endDate/status → count 0 →
+        // the paid subscription is never dragged back to GRACE/EXPIRED.
+        const targetStatus = now < gracePeriodEnd
+          ? SubscriptionStatus.GRACE_PERIOD
+          : SubscriptionStatus.EXPIRED
 
+        const transitioned = await prisma.subscription.updateMany({
+          where: {
+            id: subscription.id,
+            status: SubscriptionStatus.ACTIVE,
+            endDate: subscription.endDate,
+          },
+          data: { status: targetStatus },
+        })
+        if (transitioned.count === 0) continue
+        processed++
+
+        if (now < gracePeriodEnd) {
           await this.logAuditEvent({
             eventType: AuditEventType.SUBSCRIPTION_EXPIRED,
             businessId: subscription.businessId,
@@ -548,12 +624,7 @@ export class SubscriptionEngine {
             occurredAt: now,
           })
         } else {
-          // Grace period over, mark as expired
-          await prisma.subscription.update({
-            where: { id: subscription.id },
-            data: { status: SubscriptionStatus.EXPIRED },
-          })
-
+          // Grace period over — row already transitioned to EXPIRED above.
           await this.logAuditEvent({
             eventType: AuditEventType.SUBSCRIPTION_EXPIRED,
             businessId: subscription.businessId,
@@ -575,8 +646,8 @@ export class SubscriptionEngine {
 
       return {
         success: true,
-        processed: expiredSubscriptions.length,
-        graceExpired: graceExpired.length,
+        processed,
+        graceExpired: graceExpiredCount,
       }
     } catch (error: any) {
       console.error('[SubscriptionEngine] Process expired error:', error)
@@ -664,6 +735,22 @@ export class SubscriptionEngine {
   }
 
   /**
+   * R5.1: run a subscription transaction, retrying exactly once when a CAS
+   * guard reports SubscriptionConflictError. The retry re-reads fresh
+   * subscription state inside a new transaction; the payment claim is
+   * re-attempted because the rolled-back attempt never committed it.
+   * A second conflict propagates to the caller's error handling.
+   */
+  private static async withSubscriptionConflictRetry<T>(fn: () => Promise<T>): Promise<T> {
+    try {
+      return await fn()
+    } catch (error) {
+      if (!(error instanceof SubscriptionConflictError)) throw error
+      return fn()
+    }
+  }
+
+  /**
    * Log audit event (store in ActivityLog or dedicated AuditLog table)
    */
   private static async logAuditEvent(entry: AuditLogEntry) {
@@ -694,3 +781,18 @@ export class SubscriptionEngine {
 }
 
 class ActivationLostError extends Error {}
+
+/**
+ * R5.1: thrown inside an activation/renewal transaction when the CAS guard
+ * on the target subscription matched zero rows — a concurrent writer
+ * (renewal, expiry worker, cancel, suspend) changed status/endDate between
+ * this transaction's read and its conditional update. The transaction
+ * rolls back (including the payment claim) and the caller retries once
+ * against fresh state; a second conflict surfaces as an explicit error.
+ */
+class SubscriptionConflictError extends Error {
+  constructor(subscriptionId: string) {
+    super(`subscription_concurrently_modified:${subscriptionId}`)
+    this.name = 'SubscriptionConflictError'
+  }
+}

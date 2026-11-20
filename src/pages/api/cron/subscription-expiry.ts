@@ -12,11 +12,13 @@ const log = logger.child({ service: 'cron-subscription-expiry' })
  * Runs: Daily at 11:00 AM
  * Vercel Cron: 0 11 * * *
  *
- * Sequential runs are idempotent (transitions are monotonic). The engine
- * performs non-transactional findMany-then-update, so overlapping
- * concurrent executions are NOT guaranteed safe — schedule this so it
- * cannot overlap with subscription-reminders or other invokers. Engine
- * CAS hardening is tracked separately.
+ * Concurrency-safe at the engine level (Stage 6 / R5.1): every transition
+ * is a compare-and-swap on the read state, so overlapping executions
+ * cannot double-transition or double-audit, and a committed renewal is
+ * never overwritten by a stale read. Residual: the payment callbacks
+ * (mtn-momo/callback.ts, irembo/webhook.ts) still contain unconditional
+ * subscription updates tracked as a separate risk — see Stage 6 report.
+ * Scheduling must still avoid overlap with subscription-reminders.
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const cronSecret = process.env.CRON_SECRET
