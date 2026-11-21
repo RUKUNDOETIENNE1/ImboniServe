@@ -28,6 +28,21 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     if (req.method === 'PUT' || req.method === 'PATCH') {
       const input = updateSaleSchema.parse(req.body)
 
+      // Stage 10a / D1: recording a refund is administrator-only (OWNER or
+      // platform ADMIN — the same administrator set this route already
+      // bypasses for payment mutations) and uses the atomic guarded
+      // transition. It never flows through the generic update path, so
+      // ordinary staff cannot mark orders refunded and no blind write can
+      // bypass the concurrency guard or the audit event.
+      if (input.paymentStatus === 'REFUNDED') {
+        const isAdmin = ctx.roles.includes('OWNER') || ctx.roles.includes('ADMIN')
+        if (!isAdmin) {
+          return res.status(403).json({ error: 'Manual refunds require administrator authorization' })
+        }
+        const refunded = await SalesService.markRefundedManually(id, ctx.businessId, ctx.userId)
+        return res.status(200).json(refunded)
+      }
+
       // Phase 3R — P1-2: payment-affecting fields additionally require the
       // payment permission. orders.update alone must not mark a sale paid.
       const touchesPayment =

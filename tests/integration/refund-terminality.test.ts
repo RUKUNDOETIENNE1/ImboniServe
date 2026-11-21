@@ -31,6 +31,15 @@ jest.mock('next-auth', () => ({
 jest.mock('@/lib/api/public-order-auth', () => ({
   requireOrderAccess: jest.fn(),
 }))
+jest.mock('@/lib/middleware/csrf', () => ({
+  withCsrf: (h: any) => h,
+}))
+jest.mock('@/lib/die/business-as-plugin/delivery/delivery.shadow', () => ({
+  ingestDeliveryShadowEvent: jest.fn().mockResolvedValue({}),
+}))
+jest.mock('@/lib/services/kitchen-dispatch.service', () => ({
+  KitchenDispatchService: { dispatchToKitchen: jest.fn().mockResolvedValue({}) },
+}))
 jest.mock('@/lib/services/momo.service', () => ({
   MoMoService: {
     initiateMTNPayment: jest.fn(),
@@ -56,6 +65,9 @@ import momoInitiateHandler from '@/pages/api/payments/momo/initiate'
 import iremboInitiateMomoHandler from '@/pages/api/payments/irembo/initiate-momo'
 import verifyPaymentHandler from '@/pages/api/subscriptions/verify-payment'
 import intouchWebhookHandler from '@/pages/api/webhooks/intouch'
+import salesIdHandler from '@/pages/api/sales/[id]'
+import confirmOrderHandler from '@/pages/api/public/order/confirm'
+import { requireOrderAccess } from '@/lib/api/public-order-auth'
 
 let suffix: string
 let ownerId: string
@@ -72,9 +84,9 @@ const makeRes = () => {
   }
   return { res, state }
 }
-async function callRoute(handler: any, body: any, headers: any = {}) {
+async function callRoute(handler: any, body: any, headers: any = {}, method = 'POST', query: any = {}) {
   const { res, state } = makeRes()
-  await handler({ method: 'POST', body, headers, query: {} } as any, res)
+  await handler({ method, body, headers, query } as any, res)
   return state
 }
 
@@ -158,6 +170,7 @@ afterAll(async () => {
     await prisma.business.delete({ where: { id: bid } }).catch(() => {})
   }
   for (const uid of userIds) await prisma.user.delete({ where: { id: uid } }).catch(() => {})
+  await prisma.auditLog.deleteMany({ where: { actorId: ownerId } }).catch(() => {})
   await prisma.$disconnect()
 })
 
@@ -352,11 +365,14 @@ describe('R8.2 — sales.service terminal-state protection', () => {
     expect((await prisma.sale.findUnique({ where: { id: sale.id } }))!.paymentStatus).toBe('PENDING')
   })
 
-  it('updateSale allows manual REFUNDED marking on sales with no refundable rail', async () => {
+  it('updateSale refuses manual REFUNDED marking — admin path required (Stage 10a/D1)', async () => {
     const biz = await makeBusiness()
-    const sale = await makeSale(biz.id) // no payment transaction at all
-    const updated = await SalesService.updateSale(sale.id, { paymentStatus: 'REFUNDED' } as any, biz.id)
-    expect(updated.paymentStatus).toBe('REFUNDED')
+    // PENDING sale: passes the terminal guard, then hits the REFUNDED-specific
+    // rejection — manual refunds must go through markRefundedManually.
+    const sale = await makeSale(biz.id)
+    await expect(SalesService.updateSale(sale.id, { paymentStatus: 'REFUNDED' } as any, biz.id))
+      .rejects.toThrow(/administrator manual-refund path/i)
+    expect((await prisma.sale.findUnique({ where: { id: sale.id } }))!.paymentStatus).toBe('PENDING')
   })
 
   it('RefundService marks a referenceId-linked sale REFUNDED on full refund (F1)', async () => {
@@ -387,5 +403,226 @@ describe('R8.2 — sales.service terminal-state protection', () => {
     const state = await callRoute(intouchInitiateHandler, { amount: 1000, phone: '0788123456', orderId: sale.id })
     expect(state.status).toBe(409)
     expect(state.json.error).toMatch(/already paid/i)
+  })
+})
+
+// ═══════════════════════════════════════════════════════════════════════════
+// STAGE 10a — R10-01 manual refund restoration (D1 admin-only) + R10-08 guest
+// QR cancellation guard (D2). Real rehearsal DB.
+// ═══════════════════════════════════════════════════════════════════════════
+
+const ownerCtx = (bizId: string) => ({ userId: ownerId, businessId: bizId, roles: ['OWNER'], email: 'o@x' })
+const staffCtx = (bizId: string, roles: string[] = ['MANAGER']) => ({ userId: ownerId, businessId: bizId, roles, email: 's@x' })
+const auditCount = (saleId: string) =>
+  prisma.auditLog.count({ where: { entityId: saleId, action: 'SALE_REFUNDED_MANUALLY' } })
+
+describe('Stage 10a / R10-01 — administrator manual refund (D1)', () => {
+  it('admin marks a completed CASH sale REFUNDED via the route (atomic + audited)', async () => {
+    const biz = await makeBusiness()
+    const sale = await makeSale(biz.id, {
+      paymentMethod: 'CASH', paymentStatus: 'COMPLETED', isPaid: true, status: 'COMPLETED',
+    })
+    ;(resolveBusinessContext as jest.Mock).mockResolvedValue(ownerCtx(biz.id))
+
+    const state = await callRoute(salesIdHandler, { paymentStatus: 'REFUNDED' }, {}, 'PUT', { id: sale.id })
+    expect(state.status).toBe(200)
+    const after = await prisma.sale.findUnique({ where: { id: sale.id } })
+    expect(after!.paymentStatus).toBe('REFUNDED')
+    expect(after!.isPaid).toBe(false)
+    expect(await auditCount(sale.id)).toBe(1)
+  })
+
+  it('admin marks a completed manual-payment (BANK_TRANSFER) sale REFUNDED', async () => {
+    const biz = await makeBusiness()
+    const sale = await makeSale(biz.id, {
+      paymentMethod: 'BANK_TRANSFER', paymentStatus: 'COMPLETED', isPaid: true, status: 'COMPLETED',
+    })
+    ;(resolveBusinessContext as jest.Mock).mockResolvedValue(ownerCtx(biz.id))
+
+    const state = await callRoute(salesIdHandler, { paymentStatus: 'REFUNDED' }, {}, 'PUT', { id: sale.id })
+    expect(state.status).toBe(200)
+    expect((await prisma.sale.findUnique({ where: { id: sale.id } }))!.paymentStatus).toBe('REFUNDED')
+    expect(await auditCount(sale.id)).toBe(1)
+  })
+
+  it('ordinary staff (MANAGER) cannot mark a completed sale REFUNDED → 403, no audit', async () => {
+    const biz = await makeBusiness()
+    const sale = await makeSale(biz.id, { paymentStatus: 'COMPLETED', isPaid: true, status: 'COMPLETED' })
+    ;(resolveBusinessContext as jest.Mock).mockResolvedValue(staffCtx(biz.id, ['MANAGER']))
+
+    const state = await callRoute(salesIdHandler, { paymentStatus: 'REFUNDED' }, {}, 'PUT', { id: sale.id })
+    expect(state.status).toBe(403)
+    expect((await prisma.sale.findUnique({ where: { id: sale.id } }))!.paymentStatus).toBe('COMPLETED')
+    expect(await auditCount(sale.id)).toBe(0)
+  })
+
+  it('waiter staff cannot mark a completed sale REFUNDED → 403', async () => {
+    const biz = await makeBusiness()
+    const sale = await makeSale(biz.id, { paymentStatus: 'COMPLETED', isPaid: true, status: 'COMPLETED' })
+    ;(resolveBusinessContext as jest.Mock).mockResolvedValue(staffCtx(biz.id, ['WAITER']))
+
+    const state = await callRoute(salesIdHandler, { paymentStatus: 'REFUNDED' }, {}, 'PUT', { id: sale.id })
+    expect(state.status).toBe(403)
+    expect(await auditCount(sale.id)).toBe(0)
+  })
+
+  it('unauthenticated request (no business context) cannot mark REFUNDED → 401', async () => {
+    const biz = await makeBusiness()
+    const sale = await makeSale(biz.id, { paymentStatus: 'COMPLETED', isPaid: true, status: 'COMPLETED' })
+    ;(resolveBusinessContext as jest.Mock).mockImplementation(async (_req: any, res: any) => {
+      res.status(401).json({ error: 'Unauthorized' })
+      return null
+    })
+
+    const { res, state } = makeRes()
+    await salesIdHandler({ method: 'PUT', body: { paymentStatus: 'REFUNDED' }, headers: {}, query: { id: sale.id } } as any, res)
+    expect(state.status).toBe(401)
+    expect((await prisma.sale.findUnique({ where: { id: sale.id } }))!.paymentStatus).toBe('COMPLETED')
+    expect(await auditCount(sale.id)).toBe(0)
+    ;(resolveBusinessContext as jest.Mock).mockReset()
+  })
+
+  it('PENDING sale cannot be falsely marked refunded (service + route)', async () => {
+    const biz = await makeBusiness()
+    const sale = await makeSale(biz.id) // PENDING, isPaid false
+    await expect(SalesService.markRefundedManually(sale.id, biz.id, ownerId))
+      .rejects.toThrow(/completed paid orders/i)
+    ;(resolveBusinessContext as jest.Mock).mockResolvedValue(ownerCtx(biz.id))
+    const state = await callRoute(salesIdHandler, { paymentStatus: 'REFUNDED' }, {}, 'PUT', { id: sale.id })
+    expect(state.status).toBe(400)
+    expect((await prisma.sale.findUnique({ where: { id: sale.id } }))!.paymentStatus).toBe('PENDING')
+    expect(await auditCount(sale.id)).toBe(0)
+  })
+
+  it('COMPLETED but isPaid=false sale cannot be refunded', async () => {
+    const biz = await makeBusiness()
+    const sale = await makeSale(biz.id, { paymentStatus: 'COMPLETED', isPaid: false, status: 'COMPLETED' })
+    await expect(SalesService.markRefundedManually(sale.id, biz.id, ownerId))
+      .rejects.toThrow(/completed paid orders/i)
+    expect(await auditCount(sale.id)).toBe(0)
+  })
+
+  it('INTOUCH-linked completed sale still routes to RefundService, not manual path', async () => {
+    const biz = await makeBusiness()
+    const txn = await makeTxn(biz.id, { gateway: 'INTOUCH', status: 'SUCCESS' })
+    const sale = await makeSale(biz.id, { paymentStatus: 'COMPLETED', isPaid: true, status: 'COMPLETED', paymentTransactionId: txn.id })
+    await expect(SalesService.markRefundedManually(sale.id, biz.id, ownerId))
+      .rejects.toThrow(/refund endpoint/i)
+    expect((await prisma.sale.findUnique({ where: { id: sale.id } }))!.paymentStatus).toBe('COMPLETED')
+    expect(await auditCount(sale.id)).toBe(0)
+  })
+
+  it('a refunded sale cannot be resurrected (terminal guards hold)', async () => {
+    const biz = await makeBusiness()
+    const sale = await makeSale(biz.id, { paymentMethod: 'CASH', paymentStatus: 'COMPLETED', isPaid: true, status: 'COMPLETED' })
+    await SalesService.markRefundedManually(sale.id, biz.id, ownerId)
+    expect((await prisma.sale.findUnique({ where: { id: sale.id } }))!.paymentStatus).toBe('REFUNDED')
+    // Generic update cannot move it back to any non-terminal payment state.
+    await expect(SalesService.updateSale(sale.id, { paymentStatus: 'COMPLETED', isPaid: true } as any, biz.id))
+      .rejects.toThrow(/cannot modify/i)
+    // Re-marking is idempotent — still REFUNDED, still exactly one audit.
+    await SalesService.markRefundedManually(sale.id, biz.id, ownerId)
+    expect((await prisma.sale.findUnique({ where: { id: sale.id } }))!.paymentStatus).toBe('REFUNDED')
+    expect(await auditCount(sale.id)).toBe(1)
+  })
+
+  it('concurrent manual refund requests produce exactly one transition + one audit', async () => {
+    const biz = await makeBusiness()
+    const sale = await makeSale(biz.id, { paymentMethod: 'CASH', paymentStatus: 'COMPLETED', isPaid: true, status: 'COMPLETED' })
+    const [r1, r2] = await Promise.all([
+      SalesService.markRefundedManually(sale.id, biz.id, ownerId),
+      SalesService.markRefundedManually(sale.id, biz.id, ownerId),
+    ])
+    expect(r1.paymentStatus).toBe('REFUNDED')
+    expect(r2.paymentStatus).toBe('REFUNDED')
+    expect((await prisma.sale.findUnique({ where: { id: sale.id } }))!.paymentStatus).toBe('REFUNDED')
+    expect(await auditCount(sale.id)).toBe(1)
+  })
+
+  it('cross-business refund attempt is rejected (tenant isolation)', async () => {
+    const bizA = await makeBusiness()
+    const bizB = await makeBusiness()
+    const sale = await makeSale(bizA.id, { paymentStatus: 'COMPLETED', isPaid: true, status: 'COMPLETED' })
+    await expect(SalesService.markRefundedManually(sale.id, bizB.id, ownerId))
+      .rejects.toThrow(/forbidden/i)
+    expect((await prisma.sale.findUnique({ where: { id: sale.id } }))!.paymentStatus).toBe('COMPLETED')
+    expect(await auditCount(sale.id)).toBe(0)
+  })
+})
+
+describe('Stage 10a / R10-08 — guest QR cancellation guard (D2)', () => {
+  const grantAccess = (saleId: string, bizId: string) => {
+    ;(requireOrderAccess as jest.Mock).mockResolvedValue({
+      sale: { id: saleId, businessId: bizId, orderTokenJti: 'jti', isAddon: false, parentOrderId: null },
+      claims: { jti: 'jti', branchId: bizId },
+    })
+  }
+  const cancelOrder = (saleId: string) =>
+    callRoute(confirmOrderHandler, { orderId: saleId, confirmed: false }, {}, 'POST', {})
+
+  it('COMPLETED order (customerConfirmedAt null) → 409, not cancelled', async () => {
+    const biz = await makeBusiness()
+    const sale = await makeSale(biz.id, { paymentStatus: 'COMPLETED', isPaid: true, status: 'COMPLETED' })
+    grantAccess(sale.id, biz.id)
+    const state = await cancelOrder(sale.id)
+    expect(state.status).toBe(409)
+    expect(state.json.code).toBe('ORDER_NOT_CANCELLABLE')
+    const after = await prisma.sale.findUnique({ where: { id: sale.id } })
+    expect(after!.status).not.toBe('CANCELLED')
+    expect(after!.paymentStatus).toBe('COMPLETED')
+  })
+
+  it('PAID order → 409, not cancelled', async () => {
+    const biz = await makeBusiness()
+    const sale = await makeSale(biz.id, { paymentStatus: 'PAID', isPaid: true, status: 'COMPLETED' })
+    grantAccess(sale.id, biz.id)
+    const state = await cancelOrder(sale.id)
+    expect(state.status).toBe(409)
+    expect(state.json.code).toBe('ORDER_NOT_CANCELLABLE')
+    expect((await prisma.sale.findUnique({ where: { id: sale.id } }))!.status).not.toBe('CANCELLED')
+  })
+
+  it('REFUNDED order → 409 permanently closed', async () => {
+    const biz = await makeBusiness()
+    const sale = await makeSale(biz.id, { paymentStatus: 'REFUNDED', isPaid: false })
+    grantAccess(sale.id, biz.id)
+    const state = await cancelOrder(sale.id)
+    expect(state.status).toBe(409)
+    expect((await prisma.sale.findUnique({ where: { id: sale.id } }))!.paymentStatus).toBe('REFUNDED')
+  })
+
+  it('eligible PENDING order → existing cancellation preserved (200 CANCELLED)', async () => {
+    const biz = await makeBusiness()
+    const sale = await makeSale(biz.id) // PENDING, ACTIVE, customerConfirmedAt null
+    grantAccess(sale.id, biz.id)
+    const state = await cancelOrder(sale.id)
+    expect(state.status).toBe(200)
+    expect(state.json.message).toMatch(/cancelled/i)
+    expect((await prisma.sale.findUnique({ where: { id: sale.id } }))!.status).toBe('CANCELLED')
+  })
+
+  it('concurrent payment completion vs guest cancel → terminal payment state preserved', async () => {
+    const biz = await makeBusiness()
+    const sale = await makeSale(biz.id) // PENDING, customerConfirmedAt null
+    grantAccess(sale.id, biz.id)
+    // Race a payment completion (paymentStatus→COMPLETED) against the guest cancel.
+    await Promise.all([
+      prisma.sale.update({ where: { id: sale.id }, data: { paymentStatus: 'COMPLETED', isPaid: true, status: 'COMPLETED' } }),
+      cancelOrder(sale.id),
+    ])
+    const after = await prisma.sale.findUnique({ where: { id: sale.id } })
+    // The cancel write can never overwrite a terminal payment state: if the
+    // payment committed first the cancel is rejected; either way the payment
+    // state remains COMPLETED (cancel only writes status, never paymentStatus).
+    expect(after!.paymentStatus).toBe('COMPLETED')
+  })
+
+  it('cancel after customer already confirmed → rejected (existing guard intact)', async () => {
+    const biz = await makeBusiness()
+    const sale = await makeSale(biz.id, { customerConfirmedAt: new Date() })
+    grantAccess(sale.id, biz.id)
+    const state = await cancelOrder(sale.id)
+    expect(state.status).toBe(400)
+    expect((await prisma.sale.findUnique({ where: { id: sale.id } }))!.status).not.toBe('CANCELLED')
   })
 })

@@ -53,10 +53,36 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     }
 
     if (!confirmed) {
-      await prisma.sale.update({
-        where: { id: orderId },
-        data: { status: 'CANCELLED' }
+      // Stage 10a / D2: the cancel write is conditional at the database
+      // boundary. A concurrent payment completion (COMPLETED/PAID) or refund
+      // (REFUNDED) landing between the pre-read above and this write can
+      // never be overwritten by a guest cancellation — the updateMany
+      // predicate is evaluated under the row lock at write time.
+      const cancelClaim = await prisma.sale.updateMany({
+        where: {
+          id: orderId,
+          customerConfirmedAt: null,
+          paymentStatus: { notIn: ['COMPLETED', 'PAID', 'REFUNDED'] },
+        },
+        data: { status: 'CANCELLED' },
       })
+
+      if (cancelClaim.count === 0) {
+        const current = await prisma.sale.findUnique({
+          where: { id: orderId },
+          select: { paymentStatus: true },
+        })
+        if (current && ['COMPLETED', 'PAID', 'REFUNDED'].includes(current.paymentStatus)) {
+          return res.status(409).json({
+            error: 'This order has been paid or refunded and can no longer be cancelled',
+            code: 'ORDER_NOT_CANCELLABLE',
+          })
+        }
+        return res.status(409).json({
+          error: 'Order can no longer be cancelled',
+          code: 'ORDER_NOT_CANCELLABLE',
+        })
+      }
 
       // Shadow: mark delivery cancelled (read-only)
       try {

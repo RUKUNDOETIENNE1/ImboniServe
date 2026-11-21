@@ -5,6 +5,7 @@ import { PaymentCompletionService } from './payment-completion.service'
 import { FinancialTruthService, CostSource } from './financial-truth.service'
 import { GuestRecognitionService } from './guest-recognition.service'
 import { TicketEventService } from './ticket-event.service'
+import { AuditLogService } from './audit-log.service'
 import { getBusinessDayBoundary } from '@/lib/utils/timezone'
 import { isCompletedRevenueSale } from '@/lib/revenue/completed-revenue'
 
@@ -180,11 +181,12 @@ export class SalesService {
       }
     }
 
-    // Refunds on the INTOUCH rail must go through RefundService (PaymentRefund
-    // record + ledger reversal + commission clawback). Sales without a
-    // refundable INTOUCH transaction (cash, mobile-money draft, etc.) have no
-    // canonical refund path — manual REFUNDED marking remains their only
-    // recourse, so it is allowed there.
+    // Refunds are never written through the generic update path. INTOUCH
+    // sales must go through RefundService (PaymentRefund record + ledger
+    // reversal + commission clawback). Cash/manual refunds on completed
+    // sales go through the administrator-only markRefundedManually atomic
+    // transition (Stage 10a / D1) — a blind update here would bypass both
+    // the admin gate and the concurrency guard.
     if (input.paymentStatus === 'REFUNDED') {
       const existingFull = await prisma.sale.findUnique({
         where: { id },
@@ -202,6 +204,7 @@ export class SalesService {
       if (linkedTx?.gateway === 'INTOUCH') {
         throw new Error('Use the refund endpoint to refund an order')
       }
+      throw new Error('Refunded status requires the administrator manual-refund path')
     }
 
     // GPV-D010 FIX: If the update is marking the sale as COMPLETED, don't set
@@ -242,6 +245,135 @@ export class SalesService {
     }
 
     return sale
+  }
+
+  /**
+   * Stage 10a / D1 — administrator manual refund for completed cash/manual
+   * sales. INTOUCH-linked sales must use RefundService (provider refund +
+   * ledger reversal + commission clawback); this path records a manual
+   * refund for paid orders that have no refundable provider transaction
+   * (cash, bank transfer, manually confirmed mobile money, etc.). It never
+   * calls a provider and never creates a PaymentRefund row — it is
+   * bookkeeping for money returned outside the platform.
+   *
+   * Concurrency-safe: the COMPLETED/PAID → REFUNDED transition is a single
+   * conditional updateMany evaluated under the row lock at write time, so a
+   * concurrent refund or payment-state change cannot produce a duplicate
+   * transition or a duplicate audit event.
+   */
+  static async markRefundedManually(
+    id: string,
+    businessId: string,
+    actorId: string,
+  ) {
+    const existing = await prisma.sale.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        businessId: true,
+        paymentStatus: true,
+        isPaid: true,
+        paymentMethod: true,
+        paymentTransactionId: true,
+        orderNumber: true,
+        totalAmountCents: true,
+      },
+    })
+
+    if (!existing) {
+      throw new Error('Sale not found')
+    }
+    if (existing.businessId !== businessId) {
+      throw new Error('Forbidden: Sale does not belong to this business')
+    }
+
+    // Idempotent: an already-refunded order is permanently closed — return
+    // it unchanged without a second audit event.
+    if (existing.paymentStatus === 'REFUNDED') {
+      return prisma.sale.findUnique({
+        where: { id },
+        include: { items: { include: { menuItem: true } } },
+      })
+    }
+
+    // Only a completed, paid order can be refunded — never PENDING/FAILED/
+    // CANCELLED/INITIATED, and never a COMPLETED row whose isPaid flag is
+    // false (no money was actually taken).
+    const eligible =
+      (existing.paymentStatus === 'COMPLETED' || existing.paymentStatus === 'PAID') &&
+      existing.isPaid === true
+    if (!eligible) {
+      throw new Error('Only completed paid orders can be marked as refunded')
+    }
+
+    // INTOUCH-linked sales have a canonical provider refund path — manual
+    // marking would bypass PaymentRefund/ledger reversal/commission clawback
+    // and could falsely claim money was returned through IntouchPay. The
+    // link resolves via the Sale.paymentTransactionId FK first, then the
+    // referenceId fallback used by the intouch/initiate rail.
+    const linkedTx = existing.paymentTransactionId
+      ? await prisma.paymentTransaction.findUnique({
+          where: { id: existing.paymentTransactionId },
+          select: { gateway: true },
+        })
+      : await prisma.paymentTransaction.findFirst({
+          where: { referenceId: id, businessId: existing.businessId },
+          select: { gateway: true },
+        })
+    if (linkedTx?.gateway === 'INTOUCH') {
+      throw new Error('Use the refund endpoint to refund an order')
+    }
+
+    // Atomic conditional transition — the source-state predicate is
+    // evaluated under the row lock at write time. A concurrent refund that
+    // already committed yields count=0 here.
+    const claim = await prisma.sale.updateMany({
+      where: {
+        id,
+        businessId,
+        paymentStatus: { in: ['COMPLETED', 'PAID'] },
+        isPaid: true,
+      },
+      data: { paymentStatus: 'REFUNDED', isPaid: false },
+    })
+
+    if (claim.count === 0) {
+      // Lost a concurrent race — classify from fresh state.
+      const now = await prisma.sale.findUnique({
+        where: { id },
+        select: { paymentStatus: true },
+      })
+      if (now?.paymentStatus === 'REFUNDED') {
+        // A concurrent manual refund already won — idempotent return, no
+        // duplicate audit event.
+        return prisma.sale.findUnique({
+          where: { id },
+          include: { items: { include: { menuItem: true } } },
+        })
+      }
+      throw new Error('Sale payment state changed concurrently — please retry')
+    }
+
+    // Audit only the winning transition — exactly once per refund.
+    await AuditLogService.log({
+      actorId,
+      action: 'SALE_REFUNDED_MANUALLY',
+      entityType: 'Sale',
+      entityId: id,
+      metadata: {
+        orderNumber: existing.orderNumber,
+        paymentMethod: existing.paymentMethod,
+        totalAmountCents: existing.totalAmountCents,
+        businessId: existing.businessId,
+        previousPaymentStatus: existing.paymentStatus,
+        manualRefund: true,
+      },
+    })
+
+    return prisma.sale.findUnique({
+      where: { id },
+      include: { items: { include: { menuItem: true } } },
+    })
   }
 
   static async cancelSale(id: string, input: CancelSaleInput, businessId?: string) {

@@ -266,6 +266,14 @@ function mockSaleLookup(order: any, boundJti: string | null) {
 describe('P1-5 /api/payments/momo/initiate', () => {
   const body = { orderId: ORDER_CUID, provider: 'MTN', phoneNumber: '250788123456' }
 
+  beforeEach(() => {
+    // Stage 9/R8.1: initiation claims are CAS updateMany — a won claim
+    // returns count:1. Without this the success paths hit `.count` on
+    // undefined and 500.
+    mockPrisma.paymentTransaction.updateMany.mockResolvedValue({ count: 1 })
+    mockPrisma.sale.updateMany.mockResolvedValue({ count: 1 })
+  })
+
   it('unauthenticated (no session, no token) → 401', async () => {
     mockGetServerSession.mockResolvedValue(null)
     mockSaleLookup(momoOrder(), 'jti-order')

@@ -376,6 +376,8 @@ describe('MPCA-001A (BLK-004): InTouch Webhook Financial Integrity', () => {
     it('should NOT complete Sale for failed payment', async () => {
       mockPrisma.paymentTransaction.findFirst.mockResolvedValue(mockPaymentTxn)
       mockPrisma.paymentTransaction.update.mockResolvedValue(mockPaymentTxn)
+      // Stage 9/R8.2: the non-sale status write is a CAS updateMany.
+      mockPrisma.paymentTransaction.updateMany.mockResolvedValue({ count: 1 })
 
       // Override provider to return FAILED
       const { InTouchProvider } = require('@/lib/payments/providers/intouch.provider')
@@ -416,9 +418,14 @@ describe('MPCA-001A (BLK-004): InTouch Webhook Financial Integrity', () => {
       expect(onPaymentSuccessSpy).not.toHaveBeenCalled()
       // Verify Sale was NOT looked up for FAILED status
       expect(mockPrisma.sale.findFirst).not.toHaveBeenCalled()
-      // Verify PaymentTransaction was updated to FAILED
-      expect(mockPrisma.paymentTransaction.update).toHaveBeenCalledWith(
+      // Verify PaymentTransaction was updated to FAILED via the CAS path —
+      // the where clause excludes terminal SUCCESS/REFUNDED states.
+      expect(mockPrisma.paymentTransaction.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
+          where: expect.objectContaining({
+            id: mockPaymentTxn.id,
+            status: { notIn: [PaymentTransactionStatus.SUCCESS, PaymentTransactionStatus.REFUNDED] },
+          }),
           data: expect.objectContaining({ status: PaymentTransactionStatus.FAILED }),
         })
       )
@@ -433,6 +440,7 @@ describe('MPCA-001A (BLK-004): InTouch Webhook Financial Integrity', () => {
     it('should NOT complete Sale for pending payment', async () => {
       mockPrisma.paymentTransaction.findFirst.mockResolvedValue(mockPaymentTxn)
       mockPrisma.paymentTransaction.update.mockResolvedValue(mockPaymentTxn)
+      mockPrisma.paymentTransaction.updateMany.mockResolvedValue({ count: 1 })
 
       const { InTouchProvider } = require('@/lib/payments/providers/intouch.provider')
       InTouchProvider.mockImplementationOnce(() => ({
@@ -481,6 +489,7 @@ describe('MPCA-001A (BLK-004): InTouch Webhook Financial Integrity', () => {
     it('should NOT complete Sale for cancelled payment', async () => {
       mockPrisma.paymentTransaction.findFirst.mockResolvedValue(mockPaymentTxn)
       mockPrisma.paymentTransaction.update.mockResolvedValue(mockPaymentTxn)
+      mockPrisma.paymentTransaction.updateMany.mockResolvedValue({ count: 1 })
 
       const { InTouchProvider } = require('@/lib/payments/providers/intouch.provider')
       InTouchProvider.mockImplementationOnce(() => ({
@@ -528,6 +537,7 @@ describe('MPCA-001A (BLK-004): InTouch Webhook Financial Integrity', () => {
     it('should map unknown status to FAILED and NOT complete Sale', async () => {
       mockPrisma.paymentTransaction.findFirst.mockResolvedValue(mockPaymentTxn)
       mockPrisma.paymentTransaction.update.mockResolvedValue(mockPaymentTxn)
+      mockPrisma.paymentTransaction.updateMany.mockResolvedValue({ count: 1 })
 
       const { InTouchProvider } = require('@/lib/payments/providers/intouch.provider')
       InTouchProvider.mockImplementationOnce(() => ({
@@ -976,6 +986,8 @@ describe('MPCA-001A (BLK-004): InTouch Webhook Financial Integrity', () => {
       mockPrisma.paymentTransaction.findFirst.mockResolvedValue(subscriptionTxn)
       mockPrisma.sale.findFirst.mockResolvedValue(null) // No Sale linked
       mockPrisma.paymentTransaction.update.mockResolvedValue(subscriptionTxn)
+      // Stage 9/R8.2: the non-sale status write is a CAS updateMany.
+      mockPrisma.paymentTransaction.updateMany.mockResolvedValue({ count: 1 })
 
       const { PaymentCompletionService } = require('@/lib/services/payment-completion.service')
       const onPaymentSuccessSpy = jest.spyOn(PaymentCompletionService, 'onPaymentSuccess').mockResolvedValue(undefined)
@@ -998,9 +1010,13 @@ describe('MPCA-001A (BLK-004): InTouch Webhook Financial Integrity', () => {
 
       // PaymentCompletionService NOT called (no Sale)
       expect(onPaymentSuccessSpy).not.toHaveBeenCalled()
-      // Direct update used instead
-      expect(mockPrisma.paymentTransaction.update).toHaveBeenCalledWith(
+      // Direct CAS update used instead (Stage 9/R8.2: updateMany, terminal-guarded)
+      expect(mockPrisma.paymentTransaction.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
+          where: expect.objectContaining({
+            id: subscriptionTxn.id,
+            status: { notIn: [PaymentTransactionStatus.SUCCESS, PaymentTransactionStatus.REFUNDED] },
+          }),
           data: expect.objectContaining({ status: PaymentTransactionStatus.SUCCESS }),
         })
       )
