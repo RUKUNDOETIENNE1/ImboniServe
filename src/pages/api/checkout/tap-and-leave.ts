@@ -24,6 +24,7 @@ import { withErrorHandler } from '@/lib/middleware/error-handler.middleware'
 import { withRateLimit } from '@/lib/middleware/withRateLimit'
 import { getPlatformFee, FeeType } from '@/lib/services/platform-fee.service'
 import { ensurePaymentLedgerEvent } from '@/lib/services/payment-ledger-events.service'
+import { casTransactionStatus, initiationClosed } from '@/lib/services/payment-status-cas.service'
 import { ingestDiningSlipShadowEvent } from '@/lib/die/business-as-plugin/dining-slips/slips.shadow'
 import { requireTableSessionAccess } from '@/lib/api/table-session-auth'
 
@@ -214,12 +215,9 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     // Development-only: simulation mode to bypass external gateway
     const simulate = (req.query?.simulate === '1') || (req.body && req.body.simulate === true)
     if (process.env.NODE_ENV !== 'production' && simulate) {
-      await prisma.paymentTransaction.update({
-        where: { id: payment.id },
-        data: {
-          rawCallback: { simulated: true, note: 'Bypassed InTouch in dev simulate mode' } as any,
-          status: 'PENDING',
-        },
+      await casTransactionStatus(payment.id, ['PENDING'], {
+        rawCallback: { simulated: true, note: 'Bypassed InTouch in dev simulate mode' } as any,
+        status: 'PENDING',
       })
 
       return res.status(200).json(
@@ -249,39 +247,57 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       callbackUrl,
     })
 
-    // Update payment with InTouch response
-    await prisma.paymentTransaction.update({
-      where: { id: payment.id },
-      data: {
-        rawCallback: intouchResponse as any,
-        status: InTouchService.isSuccess(intouchResponse.responsecode)
-          ? 'SUCCESS'
-          : InTouchService.isPending(intouchResponse.responsecode)
-          ? 'PENDING'
-          : 'FAILED',
-        paidAt: InTouchService.isSuccess(intouchResponse.responsecode) ? new Date() : null,
-      },
+    // Stage 10c / R10-04: persist the initiation response only while the
+    // transaction is still PENDING. When a webhook already advanced it, the
+    // webhook-confirmed state is authoritative: skip the ledger event, the
+    // shadow events and — critically — the slip "payment failed" mutation,
+    // which would otherwise mark an already-paid slip failed.
+    const initiated = await casTransactionStatus(payment.id, ['PENDING'], {
+      rawCallback: intouchResponse as any,
+      status: InTouchService.isSuccess(intouchResponse.responsecode)
+        ? 'SUCCESS'
+        : InTouchService.isPending(intouchResponse.responsecode)
+        ? 'PENDING'
+        : 'FAILED',
+      paidAt: InTouchService.isSuccess(intouchResponse.responsecode) ? new Date() : null,
     })
-    await ensurePaymentLedgerEvent(payment.id, undefined, {
-      source: 'checkout/tap-and-leave/initiate',
-      responsecode: intouchResponse.responsecode,
-      sessionId,
-      slipId: slip.id,
-    })
-
-    // Shadow taps: payment lifecycle
-    try {
-      const success = InTouchService.isSuccess(intouchResponse.responsecode)
-      const pending = InTouchService.isPending(intouchResponse.responsecode)
-      if (success) {
-        await ingestDiningSlipShadowEvent({ type: 'SLIP_PAID', businessId: slip.businessId, sessionId, slipId: slip.id, amountCents: finalAmount }).catch(() => {})
-      } else if (!pending) {
-        await ingestDiningSlipShadowEvent({ type: 'PAYMENT_EXCEPTION', businessId: slip.businessId, sessionId, slipId: slip.id, reason: String(intouchResponse.responsecode) }).catch(() => {})
+    if (!initiated.applied) {
+      console.warn('[Tap & Leave] Initiation response discarded — transaction already advanced:', {
+        paymentId: payment.id,
+        currentStatus: initiated.current,
+      })
+      if (initiationClosed(initiated)) {
+        return res.status(409).json(
+          errorResponse('Payment transaction reached a terminal state', {
+            code: 'PAYMENT_TERMINAL',
+            paymentId: payment.id,
+            slipId: slip.id,
+          })
+        )
       }
-    } catch {}
+    }
+    if (initiated.applied) {
+      await ensurePaymentLedgerEvent(payment.id, undefined, {
+        source: 'checkout/tap-and-leave/initiate',
+        responsecode: intouchResponse.responsecode,
+        sessionId,
+        slipId: slip.id,
+      })
 
-    // Check if payment failed immediately
-    if (!InTouchService.isSuccess(intouchResponse.responsecode) && !InTouchService.isPending(intouchResponse.responsecode)) {
+      // Shadow taps: payment lifecycle
+      try {
+        const success = InTouchService.isSuccess(intouchResponse.responsecode)
+        const pending = InTouchService.isPending(intouchResponse.responsecode)
+        if (success) {
+          await ingestDiningSlipShadowEvent({ type: 'SLIP_PAID', businessId: slip.businessId, sessionId, slipId: slip.id, amountCents: finalAmount }).catch(() => {})
+        } else if (!pending) {
+          await ingestDiningSlipShadowEvent({ type: 'PAYMENT_EXCEPTION', businessId: slip.businessId, sessionId, slipId: slip.id, reason: String(intouchResponse.responsecode) }).catch(() => {})
+        }
+      } catch {}
+    }
+
+    // Check if payment failed immediately (only when our write applied)
+    if (initiated.applied && !InTouchService.isSuccess(intouchResponse.responsecode) && !InTouchService.isPending(intouchResponse.responsecode)) {
       // Mark payment as failed in slip
       await DiningSessionSlipService.markPaymentFailed(
         slip.id,
@@ -306,12 +322,15 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     // ============================================
     // STEP 5: Return Success (Awaiting Confirmation)
     // ============================================
+    const reportedPending = initiated.applied
+      ? InTouchService.isPending(intouchResponse.responsecode)
+      : initiated.current !== 'SUCCESS'
     return res.status(200).json(
       successResponse({
-        message: InTouchService.isPending(intouchResponse.responsecode)
+        message: reportedPending
           ? 'Payment request sent. Please approve via *182# on your phone.'
           : 'Payment successful',
-        status: InTouchService.isPending(intouchResponse.responsecode) ? 'pending' : 'success',
+        status: reportedPending ? 'pending' : 'success',
         paymentId: payment.id,
         slipId: slip.id,
         sessionId,

@@ -25,6 +25,7 @@ const mockPrisma = {
   outlet: { findFirst: jest.fn() },
   sale: {
     findUnique: jest.fn(),
+    findUniqueOrThrow: jest.fn(),
     findFirst: jest.fn(),
     findMany: jest.fn(),
     create: jest.fn(),
@@ -409,6 +410,10 @@ describe('P1-1 SalesService.createSale server-authoritative pricing', () => {
 // ═══════════════════════════════ P1-2 ═══════════════════════════════════
 describe('P1-2 /api/sales/[id] method-level permissions', () => {
   beforeEach(() => {
+    // Stage 10c / R10-07: updateSale claims via conditional updateMany and
+    // re-reads with findUniqueOrThrow — a won claim returns count:1.
+    mockPrisma.sale.updateMany.mockResolvedValue({ count: 1 })
+    mockPrisma.sale.findUniqueOrThrow.mockResolvedValue({ id: 'sale-1' })
     mockResolveBusinessContext.mockImplementation(async (req: any, res: any) => {
       const s = await mockGetServerSession(req, res)
       if (!s?.user) { res.status(401).json({ error: 'Unauthorized' }); return null }

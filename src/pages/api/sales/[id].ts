@@ -1,7 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requirePermission } from '@/lib/middleware/permission.middleware'
 import { resolveBusinessContext } from '@/lib/api/business-context'
-import { SalesService } from '@/lib/services/sales.service'
+import { SalesService, SaleConflictError } from '@/lib/services/sales.service'
 import { updateSaleSchema } from '@/lib/validations/sales.schema'
 import { getUserEffectivePermissions, hasPermission } from '@/lib/permissions/staff'
 
@@ -72,6 +72,9 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     return res.status(405).json({ error: 'Method not allowed' })
   } catch (error) {
     console.error('Sale API error:', error)
+    if (error instanceof SaleConflictError) {
+      return res.status(409).json({ error: error.message, code: error.code })
+    }
     return res.status(400).json({
       error: error instanceof Error ? error.message : 'Invalid request',
     })

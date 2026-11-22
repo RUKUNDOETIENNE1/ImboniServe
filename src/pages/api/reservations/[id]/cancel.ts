@@ -6,6 +6,7 @@ import { InTouchService } from '@/lib/services/intouch.service'
 import { withErrorHandler } from '@/lib/middleware/error-handler.middleware'
 import { successResponse, errorResponse } from '@/lib/api/response-helpers'
 import { ensurePaymentLedgerEvent } from '@/lib/services/payment-ledger-events.service'
+import { casTransactionStatus } from '@/lib/services/payment-status-cas.service'
 import { ingestReservationShadowEvent } from '@/lib/die/business-as-plugin/reservations/reservations.shadow'
 import { requiresFeature } from '@/lib/middleware/withFeatureCheck'
 import { ReservationService } from '@/lib/services/reservation.service'
@@ -91,24 +92,31 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
           callbackUrl: `${process.env.NEXTAUTH_URL}/api/webhooks/intouch`,
         })
 
-        await prisma.paymentTransaction.update({
-          where: { id: payment.id },
-          data: {
-            rawCallback: intouchResponse as any,
-            status: InTouchService.isSuccess(intouchResponse.responsecode)
-              ? 'SUCCESS'
-              : InTouchService.isPending(intouchResponse.responsecode)
-              ? 'PENDING'
-              : 'FAILED',
-            paidAt: InTouchService.isSuccess(intouchResponse.responsecode) ? new Date() : null,
-          },
+        // Stage 10c / R10-04: persist the initiation response only while the
+        // fee transaction is still PENDING; a webhook that already advanced
+        // it is authoritative and its ledger event is already recorded.
+        const initiated = await casTransactionStatus(payment.id, ['PENDING'], {
+          rawCallback: intouchResponse as any,
+          status: InTouchService.isSuccess(intouchResponse.responsecode)
+            ? 'SUCCESS'
+            : InTouchService.isPending(intouchResponse.responsecode)
+            ? 'PENDING'
+            : 'FAILED',
+          paidAt: InTouchService.isSuccess(intouchResponse.responsecode) ? new Date() : null,
         })
-        await ensurePaymentLedgerEvent(payment.id, undefined, {
-          source: 'reservations/cancel',
-          reservationId: reservation.id,
-          responsecode: intouchResponse.responsecode,
-          cancellationFeePercent: applyCancellationFeePercent,
-        })
+        if (initiated.applied) {
+          await ensurePaymentLedgerEvent(payment.id, undefined, {
+            source: 'reservations/cancel',
+            reservationId: reservation.id,
+            responsecode: intouchResponse.responsecode,
+            cancellationFeePercent: applyCancellationFeePercent,
+          })
+        } else {
+          console.warn('[Reservation Cancel] Fee initiation response discarded — transaction already advanced:', {
+            paymentId: payment.id,
+            currentStatus: initiated.current,
+          })
+        }
       }
     }
 

@@ -7,6 +7,7 @@ import { fulfillPurchase } from '@/lib/services/credits/credit-purchase.service'
 import { logger } from '@/lib/logger';
 import { ensurePaymentLedgerEvent } from '@/lib/services/payment-ledger-events.service';
 import { verifyCronAuth } from '@/lib/middleware/cronAuth';
+import { claimAddonFulfillment, markAddonActivated, releaseAddonClaim } from '@/lib/services/addon-fulfillment-claim.service';
 
 const log = logger.child({ service: 'addon-webhook' });
 
@@ -78,48 +79,76 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const businessId = transaction.businessId;
 
-    // Activate add-on based on type
-    switch (metadata.addon) {
-      case 'site_builder_pro':
-        await upgradeToPro(businessId);
-        log.info('Site Builder Pro activated', { businessId, transactionId });
-        break;
-
-      case 'discovery':
-        const tier = metadata.tier; // FEATURED or PREMIUM
-        await upgradeDiscoveryTier(businessId, tier);
-        log.info('Discovery tier upgraded', { businessId, tier, transactionId });
-        break;
-
-      case 'ai_credits':
-        // Use the new AI Credits Platform fulfillment
-        if (metadata.packageCode) {
-          await fulfillPurchase(businessId, metadata.packageCode, transaction.id);
-          log.info('AI credits purchased via platform', { businessId, packageCode: metadata.packageCode, transactionId });
-        } else {
-          // Fallback for legacy purchases without packageCode
-          const credits = metadata.credits;
-          await purchaseExtraCredits(businessId, credits);
-          log.info('AI credits purchased (legacy)', { businessId, credits, transactionId });
-        }
-        break;
-
-      default:
-        log.warn('Unknown addon type', { addon: metadata.addon, transactionId });
+    // Stage 10c / R10-14: atomic fulfilment claim. The read above can be
+    // stale — two concurrent success callbacks both saw "not activated" and
+    // both fulfilled. Exactly one caller wins this conditional claim; the
+    // others never reach the fulfilment switch.
+    const claimToken = await claimAddonFulfillment(transaction.id);
+    if (!claimToken) {
+      const fresh = await prisma.paymentTransaction.findUnique({
+        where: { id: transaction.id },
+        select: { status: true, rawRequest: true },
+      });
+      if ((fresh?.rawRequest as any)?.activated === true) {
+        return res.status(200).json({ success: true, message: 'Add-on already activated' });
+      }
+      if (fresh?.status !== 'SUCCESS') {
+        return res.status(200).json({ message: 'Payment not confirmed by provider webhook' });
+      }
+      // A concurrent handler holds a live claim and has not finished yet —
+      // not done, so tell the caller to retry rather than acknowledging.
+      return res.status(409).json({
+        error: 'Add-on fulfilment already in progress',
+        code: 'FULFILLMENT_IN_PROGRESS',
+      });
     }
 
-    // Update transaction status
-    await prisma.paymentTransaction.update({
-      where: { id: transactionId },
-      data: {
-        status: 'SUCCESS',
-        rawRequest: {
-          ...(transaction.rawRequest as any),
-          activated: true,
-          activatedAt: new Date().toISOString()
-        } as any
+    try {
+      // Activate add-on based on type
+      switch (metadata.addon) {
+        case 'site_builder_pro':
+          await upgradeToPro(businessId);
+          log.info('Site Builder Pro activated', { businessId, transactionId });
+          break;
+
+        case 'discovery':
+          const tier = metadata.tier; // FEATURED or PREMIUM
+          await upgradeDiscoveryTier(businessId, tier);
+          log.info('Discovery tier upgraded', { businessId, tier, transactionId });
+          break;
+
+        case 'ai_credits':
+          // Use the new AI Credits Platform fulfillment
+          if (metadata.packageCode) {
+            await fulfillPurchase(businessId, metadata.packageCode, transaction.id);
+            log.info('AI credits purchased via platform', { businessId, packageCode: metadata.packageCode, transactionId });
+          } else {
+            // Fallback for legacy purchases without packageCode
+            const credits = metadata.credits;
+            await purchaseExtraCredits(businessId, credits);
+            log.info('AI credits purchased (legacy)', { businessId, credits, transactionId });
+          }
+          break;
+
+        default:
+          log.warn('Unknown addon type', { addon: metadata.addon, transactionId });
       }
-    });
+    } catch (fulfilError) {
+      // A failed attempt must not permanently block fulfilment: release OUR
+      // claim so a retry can proceed, then surface the genuine error (500).
+      await releaseAddonClaim(transaction.id, claimToken).catch((releaseErr: any) =>
+        log.error('Failed to release addon fulfilment claim', { transactionId, error: releaseErr?.message })
+      );
+      throw fulfilError;
+    }
+
+    // Mark activated (clears the claim). Conditional on our claim token and
+    // never touches `status` — the transaction's authoritative state (e.g. a
+    // concurrent REFUNDED) is not overwritten by this handler.
+    const marked = await markAddonActivated(transaction.id, claimToken);
+    if (!marked) {
+      log.error('Addon fulfilment claim lost before activation marker was written', { transactionId });
+    }
     await ensurePaymentLedgerEvent(transactionId, 'SUCCESS', {
       source: 'webhooks/addons/payment-success',
       addon: metadata.addon,

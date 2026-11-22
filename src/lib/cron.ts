@@ -5,8 +5,6 @@ import { AffiliateService } from './services/affiliate.service'
 import { getOrGenerateInsight } from './services/insight.service'
 import { FeatureFlagService } from './services/feature-flag.service'
 import { ReconciliationService } from './services/reconciliation.service'
-import { InTouchService } from './services/intouch.service'
-import { DiningSessionSlipService } from './services/dining-session-slip.service'
 import { TapLeaveFinalizationService } from './services/tap-leave-finalization.service'
 import { WhatsAppCloudService } from './services/whatsapp-cloud.service'
 import { AlertDeliveryService } from './services/alert-delivery.service'
@@ -470,69 +468,12 @@ export class CronService {
    * Reconcile Tap & Leave pending payments by polling provider and updating slips
    */
   private static scheduleTapLeavePaymentReconcile() {
+    // Stage 10c / R10-06: the single CAS-protected implementation lives in
+    // TapLeaveFinalizationService.reconcilePendingPayments — a stale timeout
+    // or failure can no longer overwrite a SUCCESS committed in between.
     const tick = async () => {
       try {
-        const now = new Date()
-        const twoHoursAgo = new Date(now.getTime() - 2 * 60 * 60 * 1000)
-
-        const pending = await prisma.paymentTransaction.findMany({
-          where: {
-            status: 'PENDING' as any,
-            gateway: 'INTOUCH' as any,
-            createdAt: { gte: twoHoursAgo },
-          },
-        })
-
-        for (const p of pending) {
-          const meta: any = p.rawRequest || {}
-          const slipId: string | undefined = meta.slipId
-          const sessionId: string | undefined = meta.sessionId
-          if (!slipId || !sessionId) continue
-
-          try {
-            // PAY-002: GetTransactionStatus requires both requesttransactionid
-            // and transactionid (doc Section 4.5).
-            const providerTransactionId = (p.rawCallback as any)?.transactionid
-              ? String((p.rawCallback as any).transactionid)
-              : undefined
-            const status = await InTouchService.getPaymentStatus(p.transactionId, providerTransactionId)
-            const isSuccess = InTouchService.isSuccess(status.responsecode)
-            const isPending = InTouchService.isPending(status.responsecode)
-
-            if (isSuccess) {
-              await prisma.paymentTransaction.update({
-                where: { id: p.id },
-                data: {
-                  status: PaymentTransactionStatus.SUCCESS,
-                  paidAt: new Date(),
-                  rawStatus: { ...(p.rawStatus as any), reconciled: status },
-                },
-              })
-
-              await TapLeaveFinalizationService.finalize(p.id, 'cron')
-              continue
-            }
-
-            if (!isPending) {
-              // Mark as failed
-              await prisma.paymentTransaction.update({
-                where: { id: p.id },
-                data: { status: PaymentTransactionStatus.FAILED, rawStatus: { ...(p.rawStatus as any), reconciled: status } },
-              })
-              await DiningSessionSlipService.markPaymentFailed(slipId, p.id, InTouchService.getErrorMessage(status.responsecode))
-              continue
-            }
-
-            // Pending too long → timeout
-            const ageMs = now.getTime() - new Date(p.createdAt).getTime()
-            if (ageMs > 20 * 60 * 1000) {
-              await prisma.paymentTransaction.update({ where: { id: p.id }, data: { status: PaymentTransactionStatus.FAILED, rawStatus: { ...(p.rawStatus as any), timeout: true } } })
-              await DiningSessionSlipService.markPaymentFailed(slipId, p.id, 'Payment timeout (reconciler)')
-            }
-          } catch (err) {
-            logger.error('Tap&Leave reconciler error', { paymentId: p.id, error: String(err) })
-          }
-        }
+        await TapLeaveFinalizationService.reconcilePendingPayments()
       } catch (err) {
         logger.error('Tap&Leave reconciler tick failed', { error: String(err) })
       }

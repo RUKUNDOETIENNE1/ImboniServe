@@ -1,7 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requirePermission } from '@/lib/middleware/permission.middleware'
 import { resolveBusinessContext } from '@/lib/api/business-context'
-import { SalesService } from '@/lib/services/sales.service'
+import { SalesService, SaleConflictError } from '@/lib/services/sales.service'
 import { cancelSaleSchema } from '@/lib/validations/sales.schema'
 
 async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -28,6 +28,9 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     })
   } catch (error) {
     console.error('Sale cancellation error:', error)
+    if (error instanceof SaleConflictError) {
+      return res.status(409).json({ error: error.message, code: error.code })
+    }
     return res.status(400).json({
       error: error instanceof Error ? error.message : 'Failed to cancel order',
     })

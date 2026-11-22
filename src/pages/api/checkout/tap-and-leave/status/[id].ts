@@ -14,6 +14,7 @@ import { withErrorHandler } from '@/lib/middleware/error-handler.middleware'
 import { successResponse, errorResponse } from '@/lib/api/response-helpers'
 import { TapLeaveFinalizationService } from '@/lib/services/tap-leave-finalization.service'
 import { ensurePaymentLedgerEvent } from '@/lib/services/payment-ledger-events.service'
+import { casTransactionStatus } from '@/lib/services/payment-status-cas.service'
 import { requireTableSessionAccess } from '@/lib/api/table-session-auth'
 
 async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -95,18 +96,24 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     // Update payment if status changed — R7.1: never overwrite REFUNDED.
     // (REFUNDED is normally caught by the early return above; the cast keeps
     // this guard correct even if that narrowing changes.)
+    // Stage 10c / R10-06: the write is a CAS from the status this poll decided
+    // from — a webhook that committed SUCCESS while the provider call was in
+    // flight wins, and the stale FAILED poll then marks no slip failed.
+    let effectiveStatus: string = newStatus
+    let applied = false
     if ((payment.status as string) !== 'REFUNDED' && newStatus !== payment.status) {
-      await prisma.paymentTransaction.update({
-        where: { id: payment.id },
-        data: {
-          status: newStatus,
-          paidAt: newStatus === 'SUCCESS' ? new Date() : null,
-          rawStatus: {
-            ...(payment.rawStatus as any),
-            statusPoll: { ...statusResponse, timestamp: new Date().toISOString() },
-          },
+      const polled = await casTransactionStatus(payment.id, [payment.status], {
+        status: newStatus,
+        paidAt: newStatus === 'SUCCESS' ? new Date() : null,
+        rawStatus: {
+          ...(payment.rawStatus as any),
+          statusPoll: { ...statusResponse, timestamp: new Date().toISOString() },
         },
       })
+      applied = polled.applied
+      if (!applied) effectiveStatus = polled.current ?? newStatus
+    }
+    if (applied) {
       await ensurePaymentLedgerEvent(payment.id, undefined, {
         source: 'checkout/tap-and-leave/status',
         responsecode: statusResponse.responsecode,
@@ -138,9 +145,13 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
         paymentId: payment.id,
         // Stage 10b / R10-18: a REFUNDED payment reports 'refunded', not the
         // provider's latest poll status — the stored state is authoritative.
-        status: (payment.status as string) === 'REFUNDED' ? 'refunded' : newStatus.toLowerCase(),
+        status: (payment.status as string) === 'REFUNDED' || effectiveStatus === 'REFUNDED' ? 'refunded' : effectiveStatus.toLowerCase(),
         amount: payment.amountCents / 100,
-        message: (payment.status as string) === 'REFUNDED' ? 'Payment refunded' : InTouchService.getErrorMessage(statusResponse.responsecode),
+        message: (payment.status as string) === 'REFUNDED' || effectiveStatus === 'REFUNDED'
+          ? 'Payment refunded'
+          : effectiveStatus === newStatus
+          ? InTouchService.getErrorMessage(statusResponse.responsecode)
+          : effectiveStatus === 'SUCCESS' ? 'Payment completed' : effectiveStatus === 'FAILED' ? 'Payment failed' : InTouchService.getErrorMessage(statusResponse.responsecode),
         responseCode: statusResponse.responsecode,
         sessionStatus: slip?.status || 'unknown',
         slipNumber: slip?.slipNumber,

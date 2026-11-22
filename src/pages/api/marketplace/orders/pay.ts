@@ -15,6 +15,7 @@ import { BillingEventType } from '@prisma/client'
 import { logger } from '@/lib/observability/logger'
 import { counter } from '@/lib/observability/metrics'
 import { InvoiceNumberService } from '@/lib/services/invoice-number.service'
+import { casTransactionStatus, initiationClosed } from '@/lib/services/payment-status-cas.service'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') {
@@ -153,21 +154,22 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     })
 
     if (!paymentResponse.success) {
-      await prisma.paymentTransaction.update({
-        where: { id: transaction.id },
-        data: {
-          status: PaymentTransactionStatus.FAILED,
-          rawCallback: paymentResponse as any,
-        },
+      // Stage 10c / R10-04: FAILED is written only while the transaction is
+      // still PENDING; the failure event only when the write applied.
+      const failedWrite = await casTransactionStatus(transaction.id, [PaymentTransactionStatus.PENDING], {
+        status: PaymentTransactionStatus.FAILED,
+        rawCallback: paymentResponse as any,
       })
 
-      await logBillingEvent({
-        businessId: order.businessId,
-        paymentTransactionId: transaction.id,
-        eventType: BillingEventType.PAYMENT_FAILED,
-        message: paymentResponse.error,
-        metadata: paymentResponse.metadata as any,
-      })
+      if (failedWrite.applied) {
+        await logBillingEvent({
+          businessId: order.businessId,
+          paymentTransactionId: transaction.id,
+          eventType: BillingEventType.PAYMENT_FAILED,
+          message: paymentResponse.error,
+          metadata: paymentResponse.metadata as any,
+        })
+      }
 
       return res.status(400).json({
         success: false,
@@ -176,31 +178,48 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       })
     }
 
-    await prisma.paymentTransaction.update({
-      where: { id: transaction.id },
-      data: {
-        referenceId: paymentResponse.providerReference,
-        paymentLinkUrl: paymentResponse.paymentUrl,
-        status: PaymentTransactionStatus.PROCESSING,
-        rawStatus: paymentResponse.metadata,
-      },
+    // Stage 10c / R10-04: the initiation response must not overwrite a
+    // webhook-advanced transaction. Downstream effects (PROCESSING event and
+    // the order's PENDING/reference write — which would otherwise regress a
+    // paid order) run only when this write applied.
+    const processingWrite = await casTransactionStatus(transaction.id, [PaymentTransactionStatus.PENDING], {
+      referenceId: paymentResponse.providerReference,
+      paymentLinkUrl: paymentResponse.paymentUrl,
+      status: PaymentTransactionStatus.PROCESSING,
+      rawStatus: paymentResponse.metadata as any,
     })
 
-    await logBillingEvent({
-      businessId: order.businessId,
-      paymentTransactionId: transaction.id,
-      eventType: BillingEventType.PAYMENT_PROCESSING,
-      metadata: { providerReference: paymentResponse.providerReference, orderId: order.id },
-    })
+    if (processingWrite.applied) {
+      await logBillingEvent({
+        businessId: order.businessId,
+        paymentTransactionId: transaction.id,
+        eventType: BillingEventType.PAYMENT_PROCESSING,
+        metadata: { providerReference: paymentResponse.providerReference, orderId: order.id },
+      })
 
-    // Update order payment status to PENDING/PROCESSING
-    await prisma.marketplaceOrder.update({
-      where: { id: order.id },
-      data: {
-        paymentStatus: 'PENDING',
-        paymentReference: paymentResponse.providerReference || orderRef,
-      },
-    })
+      // Update order payment status to PENDING/PROCESSING
+      await prisma.marketplaceOrder.update({
+        where: { id: order.id },
+        data: {
+          paymentStatus: 'PENDING',
+          paymentReference: paymentResponse.providerReference || orderRef,
+        },
+      })
+    } else {
+      logger.warn('Marketplace initiation response discarded — transaction already advanced', {
+        orderId: order.id,
+        transactionId: transaction.id,
+        currentStatus: processingWrite.current,
+      })
+      if (initiationClosed(processingWrite)) {
+        return res.status(409).json({
+          success: false,
+          error: 'Payment transaction reached a terminal state',
+          code: 'PAYMENT_TERMINAL',
+          transactionId: transaction.id,
+        })
+      }
+    }
 
     // Metrics
     counter('payments_initiated_total', 'Payments initiated').inc({ provider: providerType, domain: 'marketplace' })

@@ -14,6 +14,7 @@ import { SubscriptionEngine } from '@/lib/payments/subscription.engine'
 import { logBillingEvent } from '@/lib/services/billing-ledger.service'
 import { BillingEventType } from '@prisma/client'
 import { InvoiceNumberService } from '@/lib/services/invoice-number.service'
+import { casTransactionStatus, initiationClosed } from '@/lib/services/payment-status-cas.service'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') {
@@ -176,22 +177,23 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     })
 
     if (!paymentResponse.success) {
-      // Update transaction to FAILED
-      await prisma.paymentTransaction.update({
-        where: { id: transaction.id },
-        data: {
-          status: PaymentTransactionStatus.FAILED,
-          rawCallback: paymentResponse as any,
-        },
+      // Stage 10c / R10-04: mark FAILED only while the transaction is still
+      // PENDING — a webhook-advanced transaction is authoritative, and the
+      // failure billing event is emitted only when this write applied.
+      const failedWrite = await casTransactionStatus(transaction.id, [PaymentTransactionStatus.PENDING], {
+        status: PaymentTransactionStatus.FAILED,
+        rawCallback: paymentResponse as any,
       })
 
-      await logBillingEvent({
-        businessId: business.id,
-        paymentTransactionId: transaction.id,
-        eventType: BillingEventType.PAYMENT_FAILED,
-        message: paymentResponse.error,
-        metadata: paymentResponse.metadata as any,
-      })
+      if (failedWrite.applied) {
+        await logBillingEvent({
+          businessId: business.id,
+          paymentTransactionId: transaction.id,
+          eventType: BillingEventType.PAYMENT_FAILED,
+          message: paymentResponse.error,
+          metadata: paymentResponse.metadata as any,
+        })
+      }
 
       return res.status(400).json({
         success: false,
@@ -201,22 +203,37 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     // Update transaction with provider reference and initiation metadata (kept in rawStatus)
-    await prisma.paymentTransaction.update({
-      where: { id: transaction.id },
-      data: {
-        referenceId: paymentResponse.providerReference,
-        paymentLinkUrl: paymentResponse.paymentUrl,
-        status: PaymentTransactionStatus.PROCESSING,
-        rawStatus: paymentResponse.metadata as any,
-      },
+    // Stage 10c / R10-04: the initiation response must not overwrite a
+    // webhook-advanced transaction (e.g. SUCCESS or REFUNDED); the
+    // PROCESSING event is emitted only when this write applied.
+    const processingWrite = await casTransactionStatus(transaction.id, [PaymentTransactionStatus.PENDING], {
+      referenceId: paymentResponse.providerReference,
+      paymentLinkUrl: paymentResponse.paymentUrl,
+      status: PaymentTransactionStatus.PROCESSING,
+      rawStatus: paymentResponse.metadata as any,
     })
 
-    await logBillingEvent({
-      businessId: business.id,
-      paymentTransactionId: transaction.id,
-      eventType: BillingEventType.PAYMENT_PROCESSING,
-      metadata: { providerReference: paymentResponse.providerReference },
-    })
+    if (processingWrite.applied) {
+      await logBillingEvent({
+        businessId: business.id,
+        paymentTransactionId: transaction.id,
+        eventType: BillingEventType.PAYMENT_PROCESSING,
+        metadata: { providerReference: paymentResponse.providerReference },
+      })
+    } else {
+      console.warn('[Subscription Payment] Initiation response discarded — transaction already advanced:', {
+        transactionId: transaction.id,
+        currentStatus: processingWrite.current,
+      })
+      if (initiationClosed(processingWrite)) {
+        return res.status(409).json({
+          success: false,
+          error: 'Payment transaction reached a terminal state',
+          code: 'PAYMENT_TERMINAL',
+          transactionId: transaction.id,
+        })
+      }
+    }
 
     console.log('[Subscription Payment] Initiated:', {
       transactionId: transaction.id,

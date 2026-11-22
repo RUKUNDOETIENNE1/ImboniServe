@@ -8,6 +8,7 @@ import { requirePermission } from '@/lib/middleware/permission.middleware'
 import { resolveBusinessContext } from '@/lib/api/business-context'
 import { successResponse, errorResponse } from '@/lib/api/response-helpers'
 import { ensurePaymentLedgerEvent } from '@/lib/services/payment-ledger-events.service'
+import { casTransactionStatus, initiationClosed } from '@/lib/services/payment-status-cas.service'
 import { convertMinorUnits, getDefaultPaymentRateMaxAgeHours, getRateTypeForOperation } from '@/lib/services/currency-exchange.service'
 import { calculateConvenienceFee } from '@/lib/pricing/fee-calculator'
 import { FEE_CONFIG } from '@/lib/pricing/fee-config'
@@ -210,27 +211,42 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       callbackUrl,
     })
 
-    // Update payment with InTouch response
-    await prisma.paymentTransaction.update({
-      where: { id: payment.id },
-      data: {
-        rawCallback: response as any,
-        status: InTouchService.isSuccess(response.responsecode)
-          ? 'SUCCESS'
-          : InTouchService.isPending(response.responsecode)
-          ? 'PENDING'
-          : 'FAILED',
-        paidAt: InTouchService.isSuccess(response.responsecode) ? new Date() : null,
-      },
+    // Stage 10c / R10-04: persist the initiation response only while the
+    // transaction is still PENDING. A webhook that committed while the
+    // provider call was in flight (SUCCESS/FAILED/PROCESSING/REFUNDED) is
+    // authoritative and must never be overwritten by this stale response.
+    const initiated = await casTransactionStatus(payment.id, ['PENDING'], {
+      rawCallback: response as any,
+      status: InTouchService.isSuccess(response.responsecode)
+        ? 'SUCCESS'
+        : InTouchService.isPending(response.responsecode)
+        ? 'PENDING'
+        : 'FAILED',
+      paidAt: InTouchService.isSuccess(response.responsecode) ? new Date() : null,
     })
-    await ensurePaymentLedgerEvent(payment.id, undefined, {
-      source: 'payments/intouch/initiate',
-      responsecode: response.responsecode,
-      requestTransactionId,
-    })
+    if (initiated.applied) {
+      await ensurePaymentLedgerEvent(payment.id, undefined, {
+        source: 'payments/intouch/initiate',
+        responsecode: response.responsecode,
+        requestTransactionId,
+      })
+    } else {
+      console.warn('[InTouch Initiate] Initiation response discarded — transaction already advanced:', {
+        paymentId: payment.id,
+        currentStatus: initiated.current,
+      })
+      if (initiationClosed(initiated)) {
+        return res.status(409).json(
+          errorResponse('Payment transaction reached a terminal state', {
+            code: 'PAYMENT_TERMINAL',
+            paymentId: payment.id,
+          })
+        )
+      }
+    }
 
-    // Check if payment failed immediately
-    if (!InTouchService.isSuccess(response.responsecode) && !InTouchService.isPending(response.responsecode)) {
+    // Check if payment failed immediately (only meaningful when our write applied)
+    if (initiated.applied && !InTouchService.isSuccess(response.responsecode) && !InTouchService.isPending(response.responsecode)) {
       return res.status(400).json(
         errorResponse(InTouchService.getErrorMessage(response.responsecode), {
           code: response.responsecode,
@@ -239,13 +255,19 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       )
     }
 
+    // Report the authoritative state: if the write lost, a SUCCESS webhook
+    // may already have confirmed payment; otherwise it is still in flight.
+    const reportedPending = initiated.applied
+      ? InTouchService.isPending(response.responsecode)
+      : initiated.current !== 'SUCCESS'
+
     return res.status(200).json(
       successResponse({
         paymentId: payment.id,
         requestTransactionId,
         transactionId: response.transactionid,
-        status: InTouchService.isPending(response.responsecode) ? 'pending' : 'success',
-        message: InTouchService.isPending(response.responsecode)
+        status: reportedPending ? 'pending' : 'success',
+        message: reportedPending
           ? 'Payment request sent. Please approve via *182# on your phone.'
           : 'Payment successful',
         amount: paymentAmountInRwfUnits,

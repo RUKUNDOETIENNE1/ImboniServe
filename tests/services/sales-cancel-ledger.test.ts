@@ -9,7 +9,9 @@
 const mockPrisma = {
   sale: {
     findUnique: jest.fn(),
+    findUniqueOrThrow: jest.fn(),
     update: jest.fn(),
+    updateMany: jest.fn(),
   },
   ticketEvent: {
     create: jest.fn(),
@@ -47,7 +49,10 @@ describe('cancelSale → ORDER_CANCELED TicketEvent', () => {
       isPaid: false,
       status: 'ACTIVE',
     })
-    mockPrisma.sale.update.mockResolvedValue(cancelledSaleRow)
+    // Stage 10c / R10-07: cancellation is a conditional updateMany followed
+    // by a re-read of the cancelled row.
+    mockPrisma.sale.updateMany.mockResolvedValue({ count: 1 })
+    mockPrisma.sale.findUniqueOrThrow.mockResolvedValue(cancelledSaleRow)
 
     await SalesService.cancelSale('sale-cancel-1', { reason: 'Customer left' }, 'biz-a')
 
@@ -80,7 +85,7 @@ describe('cancelSale → ORDER_CANCELED TicketEvent', () => {
       SalesService.cancelSale('sale-cancel-1', { reason: 'x' }, 'biz-b')
     ).rejects.toThrow('Forbidden')
 
-    expect(mockPrisma.sale.update).not.toHaveBeenCalled()
+    expect(mockPrisma.sale.updateMany).not.toHaveBeenCalled()
     await new Promise((r) => setImmediate(r))
     expect(mockPrisma.ticketEvent.create).not.toHaveBeenCalled()
   })

@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma'
 import { logger } from '@/lib/logger'
 import { PaymentCompletionService } from './payment-completion.service'
+import { casTransactionStatus } from './payment-status-cas.service'
 
 const log = logger.child({ service: 'reconciliation' })
 
@@ -33,10 +34,18 @@ export class ReconciliationService {
       try {
         const isExpired = tx.expiryAt && new Date(tx.expiryAt) < new Date()
         if (isExpired) {
-          await prisma.paymentTransaction.update({
-            where: { id: tx.id },
-            data: { status: 'CANCELLED' },
-          })
+          // Stage 10c / R10-06: expire only while the transaction is still
+          // PENDING/PROCESSING (the state the candidate was selected in). A
+          // SUCCESS (or REFUNDED) committed since the read is authoritative —
+          // the stale CANCELLED write matches zero rows and nothing is logged.
+          const expired = await casTransactionStatus(tx.id, ['PENDING', 'PROCESSING'], { status: 'CANCELLED' })
+          if (!expired.applied) {
+            log.info('Expiry skipped — transaction already advanced', {
+              transactionId: tx.transactionId,
+              currentStatus: expired.current,
+            })
+            continue
+          }
           await prisma.reconciliationLog.create({
             data: {
               businessId: tx.businessId,
