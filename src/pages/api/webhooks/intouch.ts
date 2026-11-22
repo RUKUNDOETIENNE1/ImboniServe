@@ -195,6 +195,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // For non-Sale transactions (subscriptions, marketplace, reservations, tap-and-leave),
     // the existing direct update path is retained as those have their own completion logic.
     let saleCompletedViaCanonicalPath = false
+    // Stage 10b / R10-02: downstream effects (slip finalize, reservation
+    // deposit, subscription activation, commission, marketplace) may only
+    // run when the transaction's status transition was actually applied.
+    // A rejected CAS must never be treated as a successful transition.
+    let paymentTransitionApplied = false
 
     if (mappedStatus === PaymentTransactionStatus.SUCCESS) {
       // Find Sale linked to this PaymentTransaction.
@@ -285,6 +290,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             { source: 'intouch-webhook' }
           )
           saleCompletedViaCanonicalPath = true
+          paymentTransitionApplied = true
           console.log('[InTouch Webhook] Sale completed via canonical PaymentCompletionService:', {
             transactionId: transaction.id,
             saleId: sale.id,
@@ -321,10 +327,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       // replayed provider status must never regress them (e.g. a delayed
       // FAILED arriving after SUCCESS). Billing event fires only when the
       // status actually transitioned.
+      // Stage 10b / R10-03: mappedStatus is excluded from the claim set so a
+      // same-status replay matches zero rows — repeated FAILED/CANCELLED/
+      // PROCESSING deliveries cannot create duplicate billing events. The
+      // predicate is evaluated under the row lock, so concurrent duplicate
+      // deliveries serialize to exactly one winner.
       const statusClaim = await prisma.paymentTransaction.updateMany({
         where: {
           id: transaction.id,
-          status: { notIn: [PaymentTransactionStatus.SUCCESS, PaymentTransactionStatus.REFUNDED] },
+          status: { notIn: [PaymentTransactionStatus.SUCCESS, PaymentTransactionStatus.REFUNDED, mappedStatus] },
         },
         data: {
           status: mappedStatus,
@@ -336,7 +347,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         },
       })
 
-      if (statusClaim.count === 0) {
+      paymentTransitionApplied = statusClaim.count > 0
+      if (!paymentTransitionApplied) {
         console.log('[InTouch Webhook] Ignoring stale status on terminal transaction:', {
           id: transaction.id,
           currentStatus: transaction.status,
@@ -365,6 +377,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     counter('webhook_processed_total', 'Webhooks processed').inc({ provider: 'intouch', status: mappedStatus })
     const domain = (transaction as any).marketplaceOrderId ? 'marketplace' : (transaction.subscriptionId ? 'subscription' : 'general')
     counter('payments_status_total', 'Payments by status').inc({ provider: 'intouch', status: mappedStatus, domain })
+
+    // Stage 10b / R10-02: when the status transition was rejected (stale or
+    // duplicate event on a terminal/already-transitioned transaction), no
+    // downstream business effect may run — a stale FAILED must not mark a
+    // paid slip/reservation/marketplace order failed, and a replayed event
+    // must not re-fire finalization or activation side effects.
+    if (!paymentTransitionApplied) {
+      return res.status(200).json({ message: 'Webhook processed successfully' })
+    }
 
     const rawRequest = (transaction.rawRequest as any) || {}
 

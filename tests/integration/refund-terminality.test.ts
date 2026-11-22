@@ -31,6 +31,9 @@ jest.mock('next-auth', () => ({
 jest.mock('@/lib/api/public-order-auth', () => ({
   requireOrderAccess: jest.fn(),
 }))
+jest.mock('@/lib/api/table-session-auth', () => ({
+  requireTableSessionAccess: jest.fn(),
+}))
 jest.mock('@/lib/middleware/csrf', () => ({
   withCsrf: (h: any) => h,
 }))
@@ -44,6 +47,8 @@ jest.mock('@/lib/services/momo.service', () => ({
   MoMoService: {
     initiateMTNPayment: jest.fn(),
     initiateAirtelPayment: jest.fn(),
+    checkMTNStatus: jest.fn(),
+    checkAirtelStatus: jest.fn(),
   },
 }))
 
@@ -67,6 +72,9 @@ import verifyPaymentHandler from '@/pages/api/subscriptions/verify-payment'
 import intouchWebhookHandler from '@/pages/api/webhooks/intouch'
 import salesIdHandler from '@/pages/api/sales/[id]'
 import confirmOrderHandler from '@/pages/api/public/order/confirm'
+import momoStatusHandler from '@/pages/api/payments/momo/status/[transactionId]'
+import intouchStatusHandler from '@/pages/api/payments/intouch/status/[id]'
+import tapLeaveStatusHandler from '@/pages/api/checkout/tap-and-leave/status/[id]'
 import { requireOrderAccess } from '@/lib/api/public-order-auth'
 
 let suffix: string
@@ -624,5 +632,316 @@ describe('Stage 10a / R10-08 — guest QR cancellation guard (D2)', () => {
     const state = await cancelOrder(sale.id)
     expect(state.status).toBe(400)
     expect((await prisma.sale.findUnique({ where: { id: sale.id } }))!.status).not.toBe('CANCELLED')
+  })
+})
+
+// ─── STAGE 10b — PAYMENT EVENT INTEGRITY (R10-02, R10-03, R10-05, R10-18) ───
+
+import { PaymentCompletionService } from '@/lib/services/payment-completion.service'
+import { ReservationService } from '@/lib/services/reservation.service'
+import { TapLeaveFinalizationService } from '@/lib/services/tap-leave-finalization.service'
+import { DiningSessionSlipService } from '@/lib/services/dining-session-slip.service'
+import { requireTableSessionAccess } from '@/lib/api/table-session-auth'
+
+const billingEventCount = (txId: string, type: string) =>
+  prisma.billingEvent.count({ where: { paymentTransactionId: txId, eventType: type as any } })
+const failAuditCount = (entityId: string) =>
+  prisma.auditLog.count({ where: { action: 'PAYMENT_FAILED', entityId } })
+
+const downstreamSpies = () => ({
+  deposit: jest.spyOn(ReservationService, 'updateDepositStatus').mockResolvedValue({} as any),
+  finalize: jest.spyOn(TapLeaveFinalizationService, 'finalize').mockResolvedValue({} as any),
+  slipFail: jest.spyOn(DiningSessionSlipService, 'markPaymentFailed').mockResolvedValue({} as any),
+  mktUpdate: jest.spyOn(prisma.marketplaceOrder, 'update').mockResolvedValue({} as any),
+})
+const restoreSpies = (s: ReturnType<typeof downstreamSpies>) =>
+  Object.values(s).forEach((sp: any) => sp.mockRestore?.())
+const expectNoDownstream = (s: ReturnType<typeof downstreamSpies>) =>
+  Object.values(s).forEach((sp: any) => expect(sp).not.toHaveBeenCalled())
+
+const WEBHOOK_AUTH = { authorization: `Basic ${Buffer.from('test-user:test-pass').toString('base64')}` }
+async function whCall(txn: any, ws: 'FAILED' | 'PROCESSING' | 'CANCELLED' | 'SUCCESS', ts: TransactionStatus) {
+  const body = { transactionid: `wh-${txn.id}-${ws}-${Date.now()}-${Math.random()}`, providerReference: txn.transactionId, status: ws, timestamp: Date.now() }
+  jest.spyOn(InTouchProvider.prototype, 'handleWebhook').mockResolvedValue({
+    transactionId: body.transactionid,
+    providerReference: txn.transactionId,
+    status: ts,
+    timestamp: new Date(),
+    rawPayload: body,
+  } as any)
+  jest.spyOn(AlertDeliveryService, 'deliver').mockResolvedValue(undefined as any)
+  return callRoute(intouchWebhookHandler, body, WEBHOOK_AUTH)
+}
+
+describe('Stage 10b — R10-02 stale webhook downstream effects', () => {
+  it('SUCCESS tx + stale FAILED: tx stays SUCCESS, no failure event, no downstream', async () => {
+    const biz = await makeBusiness()
+    const txn = await makeTxn(biz.id, { status: 'SUCCESS', paidAt: new Date(), referenceId: 'sub-x' })
+    const spies = downstreamSpies()
+    try {
+      const state = await whCall(txn, 'FAILED', TransactionStatus.FAILED)
+      expect(state.status).toBe(200)
+      const after = await prisma.paymentTransaction.findUnique({ where: { id: txn.id } })
+      expect(after!.status).toBe('SUCCESS')
+      expect(await billingEventCount(txn.id, 'PAYMENT_FAILED')).toBe(0)
+      expectNoDownstream(spies)
+    } finally { restoreSpies(spies) }
+  })
+
+  it('SUCCESS tx + stale PROCESSING: tx stays SUCCESS, no event, no downstream', async () => {
+    const biz = await makeBusiness()
+    const txn = await makeTxn(biz.id, { status: 'SUCCESS', paidAt: new Date(), referenceId: 'sub-x' })
+    const spies = downstreamSpies()
+    try {
+      const state = await whCall(txn, 'PROCESSING', TransactionStatus.PROCESSING)
+      expect(state.status).toBe(200)
+      const after = await prisma.paymentTransaction.findUnique({ where: { id: txn.id } })
+      expect(after!.status).toBe('SUCCESS')
+      expect(await billingEventCount(txn.id, 'PAYMENT_PROCESSING')).toBe(0)
+      expectNoDownstream(spies)
+    } finally { restoreSpies(spies) }
+  })
+
+  it('stale FAILED does not reverse a marketplace-linked transaction', async () => {
+    const biz = await makeBusiness()
+    const mkt = await prisma.marketplaceOrder.create({
+      data: {
+        orderNumber: `R9-MKT-${suffix}-${Date.now()}`,
+        userId: ownerId,
+        businessId: biz.id,
+        totalAmountCents: 100000,
+        paymentMethod: 'MTN_MOBILE_MONEY' as any,
+        paymentStatus: 'COMPLETED' as any,
+      },
+    })
+    const txn = await makeTxn(biz.id, { status: 'SUCCESS', paidAt: new Date(), marketplaceOrderId: mkt.id })
+    const spies = downstreamSpies()
+    try {
+      const state = await whCall(txn, 'FAILED', TransactionStatus.FAILED)
+      expect(state.status).toBe(200)
+      expect(spies.mktUpdate).not.toHaveBeenCalled()
+      const after = await prisma.paymentTransaction.findUnique({ where: { id: txn.id } })
+      expect(after!.status).toBe('SUCCESS')
+      const mktAfter = await prisma.marketplaceOrder.findUnique({ where: { id: mkt.id } })
+      expect(mktAfter!.paymentStatus).toBe('COMPLETED')
+      await prisma.marketplaceOrder.delete({ where: { id: mkt.id } }).catch(() => {})
+    } finally { restoreSpies(spies) }
+  })
+
+  it('stale FAILED does not invalidate a reservation deposit reference', async () => {
+    const biz = await makeBusiness()
+    const txn = await makeTxn(biz.id, { status: 'SUCCESS', paidAt: new Date(), referenceId: 'res-fake-id' })
+    const spies = downstreamSpies()
+    try {
+      const state = await whCall(txn, 'FAILED', TransactionStatus.FAILED)
+      expect(state.status).toBe(200)
+      expect(spies.deposit).not.toHaveBeenCalled()
+      const after = await prisma.paymentTransaction.findUnique({ where: { id: txn.id } })
+      expect(after!.status).toBe('SUCCESS')
+    } finally { restoreSpies(spies) }
+  })
+
+  it('valid first-time FAILED still transitions and records event', async () => {
+    const biz = await makeBusiness()
+    const txn = await makeTxn(biz.id, { status: 'PENDING', referenceId: 'sub-x' })
+    const state = await whCall(txn, 'FAILED', TransactionStatus.FAILED)
+    expect(state.status).toBe(200)
+    const after = await prisma.paymentTransaction.findUnique({ where: { id: txn.id } })
+    expect(after!.status).toBe('FAILED')
+    expect(await billingEventCount(txn.id, 'PAYMENT_FAILED')).toBe(1)
+  })
+
+  it('valid first-time PROCESSING still transitions', async () => {
+    const biz = await makeBusiness()
+    const txn = await makeTxn(biz.id, { status: 'PENDING', referenceId: 'sub-x' })
+    await whCall(txn, 'PROCESSING', TransactionStatus.PROCESSING)
+    const after = await prisma.paymentTransaction.findUnique({ where: { id: txn.id } })
+    expect(after!.status).toBe('PROCESSING')
+    expect(await billingEventCount(txn.id, 'PAYMENT_PROCESSING')).toBe(1)
+  })
+
+  it('REFUNDED terminal state still rejects stale FAILED', async () => {
+    const biz = await makeBusiness()
+    const txn = await makeTxn(biz.id, { status: 'REFUNDED' })
+    const spies = downstreamSpies()
+    try {
+      const state = await whCall(txn, 'FAILED', TransactionStatus.FAILED)
+      expect(state.status).toBe(200)
+      const after = await prisma.paymentTransaction.findUnique({ where: { id: txn.id } })
+      expect(after!.status).toBe('REFUNDED')
+      expectNoDownstream(spies)
+    } finally { restoreSpies(spies) }
+  })
+})
+
+describe('Stage 10b — R10-03 duplicate billing events', () => {
+  it('repeated FAILED deliveries create exactly one billing event', async () => {
+    const biz = await makeBusiness()
+    const txn = await makeTxn(biz.id, { status: 'PENDING', referenceId: 'sub-x' })
+    await whCall(txn, 'FAILED', TransactionStatus.FAILED)
+    await whCall(txn, 'FAILED', TransactionStatus.FAILED)
+    await whCall(txn, 'FAILED', TransactionStatus.FAILED)
+    expect(await billingEventCount(txn.id, 'PAYMENT_FAILED')).toBe(1)
+  })
+
+  it('repeated CANCELLED deliveries create exactly one billing event', async () => {
+    const biz = await makeBusiness()
+    const txn = await makeTxn(biz.id, { status: 'PENDING', referenceId: 'sub-x' })
+    await whCall(txn, 'CANCELLED', TransactionStatus.CANCELLED)
+    await whCall(txn, 'CANCELLED', TransactionStatus.CANCELLED)
+    expect(await billingEventCount(txn.id, 'PAYMENT_CANCELLED')).toBe(1)
+  })
+
+  it('repeated PROCESSING deliveries create exactly one billing event', async () => {
+    const biz = await makeBusiness()
+    const txn = await makeTxn(biz.id, { status: 'PENDING', referenceId: 'sub-x' })
+    await whCall(txn, 'PROCESSING', TransactionStatus.PROCESSING)
+    await whCall(txn, 'PROCESSING', TransactionStatus.PROCESSING)
+    expect(await billingEventCount(txn.id, 'PAYMENT_PROCESSING')).toBe(1)
+  })
+
+  it('genuine new transition after FAILED is still recorded', async () => {
+    const biz = await makeBusiness()
+    const txn = await makeTxn(biz.id, { status: 'PENDING', referenceId: 'sub-x' })
+    await whCall(txn, 'FAILED', TransactionStatus.FAILED)
+    await whCall(txn, 'SUCCESS', TransactionStatus.SUCCESS)
+    const after = await prisma.paymentTransaction.findUnique({ where: { id: txn.id } })
+    expect(after!.status).toBe('SUCCESS')
+    expect(await billingEventCount(txn.id, 'PAYMENT_FAILED')).toBe(1)
+    expect(await billingEventCount(txn.id, 'PAYMENT_SUCCESS')).toBe(1)
+  })
+
+  it('concurrent duplicate FAILED deliveries create one billing event', async () => {
+    const biz = await makeBusiness()
+    const txn = await makeTxn(biz.id, { status: 'PENDING', referenceId: 'sub-x' })
+    jest.spyOn(InTouchProvider.prototype, 'handleWebhook').mockImplementation(async (payload: any) => ({
+      transactionId: payload.transactionid,
+      providerReference: txn.transactionId,
+      status: TransactionStatus.FAILED,
+      timestamp: new Date(),
+      rawPayload: payload,
+    }) as any)
+    jest.spyOn(AlertDeliveryService, 'deliver').mockResolvedValue(undefined as any)
+    const body1 = { transactionid: 'wh-conc-1', providerReference: txn.transactionId, status: 'FAILED', timestamp: Date.now() }
+    const body2 = { transactionid: 'wh-conc-2', providerReference: txn.transactionId, status: 'FAILED', timestamp: Date.now() }
+    await Promise.all([
+      callRoute(intouchWebhookHandler, body1, WEBHOOK_AUTH),
+      callRoute(intouchWebhookHandler, body2, WEBHOOK_AUTH),
+    ])
+    expect(await billingEventCount(txn.id, 'PAYMENT_FAILED')).toBe(1)
+  })
+
+  it('replay dedup is status-based, not time-bucket-based', async () => {
+    const biz = await makeBusiness()
+    const txn = await makeTxn(biz.id, { status: 'PENDING', referenceId: 'sub-x' })
+    await whCall(txn, 'FAILED', TransactionStatus.FAILED)
+    // Simulate a much-later replay — dedup must not depend on the second bucket.
+    await prisma.paymentTransaction.update({ where: { id: txn.id }, data: { updatedAt: new Date(Date.now() + 60000) } })
+    await whCall(txn, 'FAILED', TransactionStatus.FAILED)
+    expect(await billingEventCount(txn.id, 'PAYMENT_FAILED')).toBe(1)
+  })
+})
+
+describe('Stage 10b — R10-05 contradictory failure events', () => {
+  it('onPaymentFailure cannot move PAID sale / SUCCESS tx to FAILED, emits nothing', async () => {
+    const biz = await makeBusiness()
+    const txn = await makeTxn(biz.id, { status: 'SUCCESS' })
+    const sale = await makeSale(biz.id, { paymentStatus: 'PAID', isPaid: true, paymentTransactionId: txn.id })
+    await PaymentCompletionService.onPaymentFailure(txn.id, sale.id, 'stale', { source: 'test' })
+    const s = await prisma.sale.findUnique({ where: { id: sale.id } })
+    const t = await prisma.paymentTransaction.findUnique({ where: { id: txn.id } })
+    expect(s!.paymentStatus).toBe('PAID')
+    expect(t!.status).toBe('SUCCESS')
+    expect(await billingEventCount(txn.id, 'PAYMENT_FAILED')).toBe(0)
+    expect(await failAuditCount(sale.id)).toBe(0)
+  })
+
+  it('onPaymentFailure cannot regress REFUNDED tx, emits nothing', async () => {
+    const biz = await makeBusiness()
+    const txn = await makeTxn(biz.id, { status: 'REFUNDED' })
+    const sale = await makeSale(biz.id, { paymentStatus: 'REFUNDED', isPaid: false, paymentTransactionId: txn.id })
+    await PaymentCompletionService.onPaymentFailure(txn.id, sale.id, 'stale', { source: 'test' })
+    const s = await prisma.sale.findUnique({ where: { id: sale.id } })
+    const t = await prisma.paymentTransaction.findUnique({ where: { id: txn.id } })
+    expect(s!.paymentStatus).toBe('REFUNDED')
+    expect(t!.status).toBe('REFUNDED')
+    expect(await billingEventCount(txn.id, 'PAYMENT_FAILED')).toBe(0)
+    expect(await failAuditCount(sale.id)).toBe(0)
+  })
+
+  it('legitimate PENDING failure still transitions and emits event', async () => {
+    const biz = await makeBusiness()
+    const txn = await makeTxn(biz.id, { status: 'PENDING' })
+    const sale = await makeSale(biz.id, { paymentStatus: 'PENDING', isPaid: false, paymentTransactionId: txn.id })
+    await PaymentCompletionService.onPaymentFailure(txn.id, sale.id, 'provider declined', { source: 'test' })
+    const s = await prisma.sale.findUnique({ where: { id: sale.id } })
+    const t = await prisma.paymentTransaction.findUnique({ where: { id: txn.id } })
+    expect(s!.paymentStatus).toBe('FAILED')
+    expect(t!.status).toBe('FAILED')
+    expect(await billingEventCount(txn.id, 'PAYMENT_FAILED')).toBe(1)
+    expect(await failAuditCount(sale.id)).toBe(1)
+  })
+
+  it('momo/status: stale provider FAILED on SUCCESS tx emits no failure event', async () => {
+    const biz = await makeBusiness()
+    const txn = await makeTxn(biz.id, { status: 'SUCCESS', transactionId: 'MTN_S10B_1' })
+    await makeSale(biz.id, { paymentStatus: 'COMPLETED', isPaid: true, paymentTransactionId: txn.id })
+    ;(MoMoService.checkMTNStatus as jest.Mock).mockResolvedValue({ status: 'FAILED', reason: 'stale' })
+    ;(getSessionNext as jest.Mock).mockResolvedValue({ user: { id: ownerId, businessId: biz.id, role: 'OWNER' } })
+    const state = await callRoute(momoStatusHandler, {}, {}, 'GET', { transactionId: 'MTN_S10B_1' })
+    expect(state.status).toBe(200)
+    const t = await prisma.paymentTransaction.findUnique({ where: { id: txn.id } })
+    expect(t!.status).toBe('SUCCESS')
+    expect(await billingEventCount(txn.id, 'PAYMENT_FAILED')).toBe(0)
+  })
+
+  it('momo/status: eligible PENDING tx failure still works', async () => {
+    const biz = await makeBusiness()
+    const txn = await makeTxn(biz.id, { status: 'PENDING', transactionId: 'MTN_S10B_2' })
+    await makeSale(biz.id, { paymentStatus: 'PENDING', isPaid: false, paymentTransactionId: txn.id })
+    ;(MoMoService.checkMTNStatus as jest.Mock).mockResolvedValue({ status: 'FAILED', reason: 'declined' })
+    ;(getSessionNext as jest.Mock).mockResolvedValue({ user: { id: ownerId, businessId: biz.id, role: 'OWNER' } })
+    const state = await callRoute(momoStatusHandler, {}, {}, 'GET', { transactionId: 'MTN_S10B_2' })
+    expect(state.status).toBe(200)
+    const t = await prisma.paymentTransaction.findUnique({ where: { id: txn.id } })
+    expect(t!.status).toBe('FAILED')
+    expect(await billingEventCount(txn.id, 'PAYMENT_FAILED')).toBe(1)
+  })
+})
+
+describe('Stage 10b — R10-18 customer-facing REFUNDED status', () => {
+  it('intouch/status reports REFUNDED accurately', async () => {
+    const biz = await makeBusiness()
+    ;(resolveBusinessContext as jest.Mock).mockResolvedValue({ businessId: biz.id, roles: ['OWNER'], userId: ownerId })
+    const txn = await makeTxn(biz.id, { status: 'REFUNDED' })
+    const state = await callRoute(intouchStatusHandler, {}, {}, 'GET', { id: txn.id })
+    expect(state.status).toBe(200)
+    const body = JSON.stringify(state.json)
+    expect(body).toContain('refunded')
+    expect(body).toContain('Payment refunded')
+    expect(body).not.toContain('Payment failed')
+  })
+
+  it('intouch/status still reports FAILED accurately', async () => {
+    const biz = await makeBusiness()
+    ;(resolveBusinessContext as jest.Mock).mockResolvedValue({ businessId: biz.id, roles: ['OWNER'], userId: ownerId })
+    const txn = await makeTxn(biz.id, { status: 'FAILED' })
+    const state = await callRoute(intouchStatusHandler, {}, {}, 'GET', { id: txn.id })
+    expect(state.status).toBe(200)
+    const body = JSON.stringify(state.json)
+    expect(body).toContain('failed')
+    expect(body).toContain('Payment failed')
+  })
+
+  it('tap-and-leave/status reports REFUNDED accurately without provider poll', async () => {
+    const biz = await makeBusiness()
+    const txn = await makeTxn(biz.id, { status: 'REFUNDED', referenceId: 'sess-s10b' })
+    ;(requireTableSessionAccess as jest.Mock).mockResolvedValue({ session: { businessId: biz.id } })
+    const state = await callRoute(tapLeaveStatusHandler, {}, {}, 'GET', { id: txn.id })
+    expect(state.status).toBe(200)
+    const body = JSON.stringify(state.json)
+    expect(body).toContain('refunded')
+    expect(body).toContain('Payment refunded')
+    expect(body).not.toContain('Payment failed')
   })
 })

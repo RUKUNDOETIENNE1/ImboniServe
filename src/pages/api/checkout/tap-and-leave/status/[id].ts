@@ -50,8 +50,10 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       return res.status(403).json(errorResponse('Forbidden'))
     }
 
-    // If already completed or failed, return current status
-    if (payment.status === 'SUCCESS' || payment.status === 'FAILED') {
+    // If already completed, failed or refunded, return current status.
+    // Stage 10b / R10-18: REFUNDED is terminal — report it accurately and
+    // never poll the provider for a state we already know.
+    if (payment.status === 'SUCCESS' || payment.status === 'FAILED' || payment.status === 'REFUNDED') {
       const slipId = (payment.rawRequest as any)?.slipId
       let slip = null
       if (slipId) {
@@ -61,9 +63,9 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       return res.status(200).json(
         successResponse({
           paymentId: payment.id,
-          status: payment.status === 'SUCCESS' ? 'paid' : 'failed',
+          status: payment.status === 'SUCCESS' ? 'paid' : payment.status === 'REFUNDED' ? 'refunded' : 'failed',
           amount: payment.amountCents / 100,
-          message: payment.status === 'SUCCESS' ? 'Payment completed' : 'Payment failed',
+          message: payment.status === 'SUCCESS' ? 'Payment completed' : payment.status === 'REFUNDED' ? 'Payment refunded' : 'Payment failed',
           sessionStatus: slip?.status || 'unknown',
           slipNumber: slip?.slipNumber,
         })
@@ -91,7 +93,9 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       : 'FAILED'
 
     // Update payment if status changed — R7.1: never overwrite REFUNDED.
-    if (payment.status !== 'REFUNDED' && newStatus !== payment.status) {
+    // (REFUNDED is normally caught by the early return above; the cast keeps
+    // this guard correct even if that narrowing changes.)
+    if ((payment.status as string) !== 'REFUNDED' && newStatus !== payment.status) {
       await prisma.paymentTransaction.update({
         where: { id: payment.id },
         data: {
@@ -132,9 +136,11 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     return res.status(200).json(
       successResponse({
         paymentId: payment.id,
-        status: newStatus.toLowerCase(),
+        // Stage 10b / R10-18: a REFUNDED payment reports 'refunded', not the
+        // provider's latest poll status — the stored state is authoritative.
+        status: (payment.status as string) === 'REFUNDED' ? 'refunded' : newStatus.toLowerCase(),
         amount: payment.amountCents / 100,
-        message: InTouchService.getErrorMessage(statusResponse.responsecode),
+        message: (payment.status as string) === 'REFUNDED' ? 'Payment refunded' : InTouchService.getErrorMessage(statusResponse.responsecode),
         responseCode: statusResponse.responsecode,
         sessionStatus: slip?.status || 'unknown',
         slipNumber: slip?.slipNumber,

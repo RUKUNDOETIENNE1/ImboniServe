@@ -86,8 +86,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
     }
 
-    // If failed and not already marked failed
-    if (status.status === 'FAILED' && paymentTx.status !== 'FAILED') {
+    // If failed and the transaction is still in a failable state.
+    // Stage 10b / R10-05: SUCCESS/FAILED/REFUNDED/CANCELLED are terminal —
+    // a stale provider FAILED must never reach the failure handler for them
+    // (it would emit a contradictory PAYMENT_FAILED event even though the
+    // service's own guards block the state regression).
+    if (
+      status.status === 'FAILED' &&
+      (paymentTx.status === 'PENDING' || paymentTx.status === 'PROCESSING')
+    ) {
       await PaymentCompletionService.onPaymentFailure(
         paymentTx.id,
         paymentTx.sale?.id || '',

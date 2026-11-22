@@ -485,8 +485,10 @@ export class PaymentCompletionService {
     })
 
     // 1. Update Sale → FAILED (idempotent)
-    await prisma.sale.updateMany({
-      where: { id: saleId, paymentStatus: { notIn: ['FAILED', 'CANCELLED', 'COMPLETED', 'REFUNDED'] } },
+    // Stage 10b / R10-05: PAID is terminal for failure handling — a paid
+    // sale must never transition to FAILED through this path.
+    const saleClaim = await prisma.sale.updateMany({
+      where: { id: saleId, paymentStatus: { notIn: ['FAILED', 'CANCELLED', 'COMPLETED', 'PAID', 'REFUNDED'] } },
       data: {
         paymentStatus: 'FAILED',
         updatedAt: new Date(),
@@ -495,14 +497,31 @@ export class PaymentCompletionService {
 
 
     // 2. Update PaymentTransaction → FAILED (idempotent)
+    let txClaimCount = 0
     if (paymentTransactionId) {
-      await prisma.paymentTransaction.updateMany({
+      const txClaim = await prisma.paymentTransaction.updateMany({
         where: { id: paymentTransactionId, status: { notIn: ['FAILED', 'SUCCESS', 'CANCELLED', 'REFUNDED'] } },
         data: {
           status: 'FAILED',
           updatedAt: new Date(),
         },
       })
+      txClaimCount = txClaim.count
+    }
+
+    // Stage 10b / R10-05: a failure event may only be emitted when at least
+    // one conditional transition actually applied. When both updates match
+    // zero rows (already SUCCESS/REFUNDED/terminal), this is a stale or
+    // duplicate failure signal — emitting PAYMENT_FAILED here would create
+    // a contradictory ledger/audit record for a payment that succeeded.
+    if (saleClaim.count + txClaimCount === 0) {
+      log.info('Payment failure — no eligible transition, skipping events', {
+        paymentTransactionId,
+        saleId,
+        reason,
+        source: options?.source,
+      })
+      return
     }
 
     // 3. Log billing event → FinancialLedgerEntry

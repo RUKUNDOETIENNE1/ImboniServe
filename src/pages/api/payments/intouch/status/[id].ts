@@ -49,9 +49,11 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       return res.status(200).json(
         successResponse({
           paymentId: payment.id,
-          status: payment.status === 'SUCCESS' ? 'paid' : 'failed',
+          // Stage 10b / R10-18: REFUNDED is reported accurately — it is
+          // neither "paid" nor "failed".
+          status: payment.status === 'SUCCESS' ? 'paid' : payment.status === 'REFUNDED' ? 'refunded' : 'failed',
           amount: payment.amountCents / 100,
-          message: payment.status === 'SUCCESS' ? 'Payment completed' : 'Payment failed',
+          message: payment.status === 'SUCCESS' ? 'Payment completed' : payment.status === 'REFUNDED' ? 'Payment refunded' : 'Payment failed',
         })
       )
     }

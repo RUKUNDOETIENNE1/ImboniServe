@@ -424,7 +424,9 @@ describe('MPCA-001A (BLK-004): InTouch Webhook Financial Integrity', () => {
         expect.objectContaining({
           where: expect.objectContaining({
             id: mockPaymentTxn.id,
-            status: { notIn: [PaymentTransactionStatus.SUCCESS, PaymentTransactionStatus.REFUNDED] },
+            // Stage 10b/R10-03: the incoming status is also excluded so a
+            // same-status replay cannot re-transition or re-emit events.
+            status: { notIn: [PaymentTransactionStatus.SUCCESS, PaymentTransactionStatus.REFUNDED, PaymentTransactionStatus.FAILED] },
           }),
           data: expect.objectContaining({ status: PaymentTransactionStatus.FAILED }),
         })
@@ -1015,7 +1017,9 @@ describe('MPCA-001A (BLK-004): InTouch Webhook Financial Integrity', () => {
         expect.objectContaining({
           where: expect.objectContaining({
             id: subscriptionTxn.id,
-            status: { notIn: [PaymentTransactionStatus.SUCCESS, PaymentTransactionStatus.REFUNDED] },
+            // Stage 10b/R10-03: the incoming status is also excluded so a
+            // same-status replay cannot re-transition or re-emit events.
+            status: { notIn: [PaymentTransactionStatus.SUCCESS, PaymentTransactionStatus.REFUNDED, PaymentTransactionStatus.SUCCESS] },
           }),
           data: expect.objectContaining({ status: PaymentTransactionStatus.SUCCESS }),
         })
