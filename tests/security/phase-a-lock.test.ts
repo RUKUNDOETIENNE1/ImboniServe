@@ -23,7 +23,7 @@ const mockPrisma = {
   sale: { update: jest.fn(), count: jest.fn(), updateMany: jest.fn(), findUnique: jest.fn() },
   seatSession: { findUnique: jest.fn(), update: jest.fn() },
   postAttribution: { create: jest.fn() },
-  orderToken: { findUnique: jest.fn() },
+  orderToken: { findUnique: jest.fn(), updateMany: jest.fn() },
   reservation: { findUnique: jest.fn() },
   purchaseOrder: { findUnique: jest.fn() },
   supplierOrder: { findUnique: jest.fn(), update: jest.fn() },
@@ -122,6 +122,54 @@ jest.mock('@/lib/settlement', () => ({
   SettlementIntelligenceService: { onPaymentSuccess: jest.fn().mockResolvedValue({}) },
 }))
 
+// Dashboard routes (dynamically imported below) pull in watchdog services →
+// @/lib/die/queue/queues, which throws at module load without REDIS_URL, and
+// ioredis clients in cooldown/suppression/cache services. These mocks isolate
+// all Redis interaction — no real connection is ever attempted and production
+// Redis requirements are unchanged.
+jest.mock('@/lib/die/queue/queues', () => {
+  const queueStub = {
+    getWaitingCount: jest.fn().mockResolvedValue(0),
+    getActiveCount: jest.fn().mockResolvedValue(0),
+    getJobCounts: jest.fn().mockResolvedValue({ waiting: 0, active: 0, delayed: 0, failed: 0, completed: 0 }),
+    count: jest.fn().mockResolvedValue(0),
+  }
+  const metrics = { processed: 0, failed: 0, active: 0 }
+  return {
+    extractQueue: queueStub,
+    intelligenceQueue: queueStub,
+    extractDLQ: { count: jest.fn().mockResolvedValue(0) },
+    intelligenceDLQ: { count: jest.fn().mockResolvedValue(0) },
+    getQueueMetrics: jest.fn().mockResolvedValue(metrics),
+    getIntelligenceQueueMetrics: jest.fn().mockResolvedValue(metrics),
+  }
+})
+jest.mock('ioredis', () => {
+  const makeClient = () => ({
+    exists: jest.fn().mockResolvedValue(0),
+    get: jest.fn().mockResolvedValue(null),
+    set: jest.fn().mockResolvedValue('OK'),
+    setex: jest.fn().mockResolvedValue('OK'),
+    del: jest.fn().mockResolvedValue(0),
+    ttl: jest.fn().mockResolvedValue(-1),
+    incr: jest.fn().mockResolvedValue(1),
+    incrby: jest.fn().mockResolvedValue(1),
+    expire: jest.fn().mockResolvedValue(1),
+    hgetall: jest.fn().mockResolvedValue({}),
+    hincrby: jest.fn().mockResolvedValue(0),
+    eval: jest.fn().mockResolvedValue(null),
+    multi: jest.fn(() => ({ exec: jest.fn().mockResolvedValue([]), hincrby: jest.fn(), incrby: jest.fn(), expire: jest.fn() })),
+    pipeline: jest.fn(() => ({ exec: jest.fn().mockResolvedValue([]) })),
+    on: jest.fn(), once: jest.fn(), off: jest.fn(),
+    status: 'ready',
+    connect: jest.fn().mockResolvedValue(undefined),
+    disconnect: jest.fn(),
+    quit: jest.fn().mockResolvedValue('OK'),
+  })
+  const RedisMock = jest.fn().mockImplementation(() => makeClient())
+  return { __esModule: true, default: RedisMock, Redis: RedisMock }
+})
+
 // ─── Imports under test ───────────────────────────────────────────────────────
 import draftHandler from '@/pages/api/public/order/draft'
 import recognizeHandler from '@/pages/api/guest/recognize'
@@ -188,6 +236,9 @@ function setupDraft() {
   mockPrisma.paymentTransaction.create.mockResolvedValue({ id: 'pt-1' })
   mockPrisma.sale.update.mockResolvedValue({})
   mockPrisma.sale.count.mockResolvedValue(0)
+  // draft.ts consumes the single-use QR token via tx.orderToken.updateMany —
+  // count:1 means this request won the token.
+  mockPrisma.orderToken.updateMany.mockResolvedValue({ count: 1 })
   mockPrisma.customer.findUnique.mockResolvedValue(null)
   ;(validateAccessToken as jest.Mock).mockResolvedValue({ jti: 'jti-1', branchId: 'biz-1', tableId: 'tbl-1' })
   ;(calculateOrderPricing as jest.Mock).mockResolvedValue(PRICING)

@@ -75,12 +75,16 @@ describe('Kitchen & Sales API (RBAC smoke)', () => {
     // Re-establish persistent mocks after reset
     prismaMock.userStaffRole.findMany.mockResolvedValue([])
     prismaMock.$transaction.mockImplementation((cb: any) => cb(prismaMock))
-    // withFeatureCheck loads the business (with plan + subscriptions) by session businessId
+    // withFeatureCheck loads the business (with plan + subscriptions) by session businessId.
+    // Stage entitlement contract (fail-closed since d5068c2): a business with
+    // no subscription, no grants and no trial is denied (402). An in-trial
+    // business receives PROFESSIONAL entitlements — hasKitchenTickets included.
     prismaMock.business.findUnique.mockResolvedValue({
       id: BIZ1,
-      trialEndDate: null,
+      trialEndDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
       plan: { code: 'STARTER' },
       subscriptions: [],
+      entitlementGrants: [],
     })
     ;(getServerSession as jest.Mock).mockResolvedValue(null)
     ;(SalesService.getSales as jest.Mock).mockResolvedValue({ sales: [], total: 0 })
