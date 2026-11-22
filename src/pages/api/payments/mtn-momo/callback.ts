@@ -115,7 +115,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       // Non-success transition: log billing event once per actual transition.
       const eventType = newStatus === PaymentTransactionStatus.FAILED
         ? BillingEventType.PAYMENT_FAILED
-        : BillingEventType.PAYMENT_PENDING
+        : BillingEventType.PAYMENT_PROCESSING
 
       await logBillingEvent({
         businessId: transaction.businessId,

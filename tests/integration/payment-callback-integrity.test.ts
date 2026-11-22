@@ -171,6 +171,32 @@ describe('R6.1 — MTN MoMo callback', () => {
     expect(after!.status).not.toBe('SUCCESS')
     expect(await countBilling(txn.id, 'PAYMENT_SUCCESS')).toBe(0)
   })
+
+  it('non-success PROCESSING transition records PAYMENT_PROCESSING billing event', async () => {
+    const biz = await makeBusiness()
+    const txn = await makeIntouchPayment(biz.id, { status: 'PENDING' })
+    // responsecode '1000' → InTouchService.isPending → TransactionStatus.PROCESSING
+    jest.spyOn(InTouchService, 'getPaymentStatus').mockResolvedValue({ responsecode: '1000', transactionid: 'x' } as any)
+    const r = await callMtnCallback(txn.referenceId!)
+    expect(r.status).toBe(200)
+    const after = await prisma.paymentTransaction.findUnique({ where: { id: txn.id } })
+    expect(after!.status).toBe('PROCESSING')
+    expect(await countBilling(txn.id, 'PAYMENT_PROCESSING')).toBe(1)
+    expect(await countBilling(txn.id, 'PAYMENT_FAILED')).toBe(0)
+    expect(await countBilling(txn.id, 'PAYMENT_SUCCESS')).toBe(0)
+  })
+
+  it('non-success FAILED transition still records PAYMENT_FAILED billing event', async () => {
+    const biz = await makeBusiness()
+    const txn = await makeIntouchPayment(biz.id, { status: 'PENDING' })
+    jest.spyOn(InTouchService, 'getPaymentStatus').mockResolvedValue({ responsecode: '500', transactionid: 'x' } as any)
+    const r = await callMtnCallback(txn.referenceId!)
+    expect(r.status).toBe(200)
+    const after = await prisma.paymentTransaction.findUnique({ where: { id: txn.id } })
+    expect(after!.status).toBe('FAILED')
+    expect(await countBilling(txn.id, 'PAYMENT_FAILED')).toBe(1)
+    expect(await countBilling(txn.id, 'PAYMENT_PROCESSING')).toBe(0)
+  })
 })
 
 describe('R6.1 — IremboPay webhook', () => {
