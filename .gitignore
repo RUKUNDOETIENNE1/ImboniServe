@@ -68,3 +68,6 @@ tsc-output.txt
 # Disposable/local scratch (rehearsal PG cluster, scan tooling)
 .tmp/
 full-suite*.txt
+
+# Database backup artifacts — production dumps must never be committed
+db-backups/
