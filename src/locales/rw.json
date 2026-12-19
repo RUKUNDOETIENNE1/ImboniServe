@@ -20,7 +20,7 @@
     "import": "Injiza",
     "close": "Funga",
     "all": "Byose",
-    "minutes": "minutes"
+    "minutes": "iminota"
   },
   "features_finance": {
     "title_page": "Ibiranga by'Imari — Imboni Serve",
@@ -978,6 +978,7 @@
       "tablesSeats": "Ameza & Intebe",
       "menuBuilder": "Gukora Menu",
       "qrBuilder": "Gukora QR",
+      "digitalExperience": "Ihuriro rya Digitale",
       "siteBuilder": "Gukora Urubuga",
       "templates": "Inyandikorugero",
       "content": "Ibirimo (CMS)",
@@ -1202,18 +1203,18 @@
     "build_menu": "Kora Menu Yawe",
     "no_categories": "Nta byiciro bihari. Ongeraho icyiciro cya mbere kugira ngo utangire.",
     "new_item": "Igicuruzwa Gishya",
-    "dish_info": "Dish Information",
-    "dietary_info": "Dietary Information",
-    "vegetarian": "Vegetarian",
-    "vegan": "Vegan",
-    "gluten_free": "Gluten-Free",
-    "ingredients": "Ingredients",
-    "cooking_method": "Cooking Method",
-    "prep_time": "Preparation Time",
-    "spice_level": "Spice Level",
-    "allergen_warning": "Allergen Warning",
-    "contains": "Contains",
-    "no_additional_info": "No additional information available for this dish."
+    "dish_info": "Ibisobanuro ku biryo",
+    "dietary_info": "Amakuru ku mirire",
+    "vegetarian": "Nta nyama",
+    "vegan": "Nta bikomoka ku matungo",
+    "gluten_free": "Nta gluten irimo",
+    "ingredients": "Ibikubiyemo",
+    "cooking_method": "Uko bitegurwa",
+    "prep_time": "Igihe cyo gutegura",
+    "spice_level": "Urwego rw'ubusharire",
+    "allergen_warning": "Icyitonderwa: Ibishobora gutera allergie",
+    "contains": "Birimo",
+    "no_additional_info": "Nta bindi bisobanuro bihari kuri iki kiribwa."
   },
   "sales": {
     "title": "Igurisha",
@@ -2420,7 +2421,7 @@
     "all_methods": "Uburyo Bwose"
   },
   "qr_builder_extended": {
-    "how_to_use_title": "Uko Bikoresha",
+    "how_to_use_title": "Uko Bikoreshwa",
     "instruction_1": "Hitamo Template iri ibumoso. Iyi tool ikora QR Code Posters cyangwa amakarita ushobora gucapa cyangwa gusangiza abandi.",
     "instruction_2": "Hitamo Ubwoko bwa QR Code (Imeza, Ishami, Gutumiza Mbere cyangwa Takeaway). Niba ari Imeza, hitamo imeza ushaka ko ihuzwa na QR Code.",
     "instruction_3": "Hindura amabara, ubutumwa na Logo / Image URL (bitari ngombwa). Menu n'ibiyigize bicungirwa ahandi muri Dashboard → Menu.",
@@ -2679,5 +2680,115 @@
     "affiliate_title": "Ushaka Porogaramu y'Abafatanyabikorwa ba B2B?",
     "affiliate_desc": "Niba ushaka kuzanira Imboni Serve abakiriya b'ubucuruzi ukabona komisiyo ya 15% buri kwezi, ushobora kwinjira muri porogaramu y'abafatanyabikorwa.",
     "affiliate_btn": "Fungura Urubuga rw'Abafatanyabikorwa"
+  },
+  "bp": {
+    "nav": {
+      "partners": "Porogaramu y'Abafatanyabikorwa mu Bucuruzi"
+    },
+    "meta": {
+      "title": "Porogaramu y'Abafatanyabikorwa — Imboni Serve",
+      "description": "Tumira ibigo bikora mu rwego rw'amahoteli, resitora, utubari na za café gukoresha Imboni Serve, maze winjize komisiyo ya 15% ku bwishyu bwa gahunda zo kwiyandikisha bwemewe, kugeza ku nshuro 12 z'ubwishyu kuri buri kigo watumiye."
+    },
+    "hero": {
+      "eyebrow": "Porogaramu y'Abafatanyabikorwa",
+      "title_a": "Umuyoboro wawe w'ubucuruzi.",
+      "title_b": "Amahirwe yawe.",
+      "sub": "Huza ibigo bikora mu rwego rw'amahoteli, resitora, utubari na za café na tekinoloji ibafasha kunoza imikorere. Winjize komisiyo uko bishyuye, kubera ko wabafashije kumenya Imboni Serve.",
+      "cta_explore": "Menya ibyerekeye porogaramu",
+      "cta_dashboard": "Reba Dashboard y'Umufatanyabikorwa",
+      "card_rate": "Komisiyo",
+      "card_sub": "Ibarwa ku mafaranga y'ubwishyu bwa gahunda yakiriwe, hatabariwemo TVA.",
+      "point_introduce": "Menyesha ibigo Imboni Serve",
+      "point_grow": "Bibafashe gutera imbere",
+      "point_earn": "Mungukire hamwe",
+      "photo_alt": "Ikigo cyo mu rwego rw'amahoteli cyangwa resitora gikoresha Imboni Serve"
+    },
+    "stats": {
+      "rate_label": "Igipimo cya komisiyo",
+      "rate_sub": "Ibarwa ku mafaranga y'ubwishyu bwa gahunda yakiriwe, hatabariwemo TVA.",
+      "periods_label": "Inshuro z'ubwishyu bwemewe",
+      "periods_sub": "Kuri buri kigo watumiye.",
+      "validation_value": "Iminsi {{days}}",
+      "validation_label": "Igihe cyo kwemeza komisiyo",
+      "validation_sub": "Komisiyo ibanza kugenzurwa mbere y'uko iboneka ngo uyisabe.",
+      "payout_label": "Umubare ntarengwa wo kubikuza",
+      "payout_sub": "Ni wo komisiyo igomba kuba igezeho kugira ngo usabe kuyibikuza."
+    },
+    "calc": {
+      "title": "Imbonerahamwe ibara komisiyo",
+      "sub": "Reba urugero rw'amafaranga ya komisiyo ushobora kwinjiza.",
+      "input_label": "Amafaranga y'ubwishyu bwa gahunda (RWF)",
+      "vat_label": "Igipimo cya TVA (urugero)",
+      "result": "Komisiyo igereranyijwe",
+      "result_sub": "(15% by'amafaranga hatabariwemo TVA)",
+      "exvat": "hatabariwemo TVA",
+      "disclaimer": "Aya ni amakuru y'urugero gusa. Komisiyo nyayo ishingira ku bwishyu bwemejwe ko bwujuje ibisabwa kandi bwakiriwe."
+    },
+    "steps": {
+      "title": "Uko bikorwa",
+      "sub": "Intambwe zoroshye. Amahirwe nyayo.",
+      "s1_title": "Bona umurongo wawe wihariye w'ubutumire",
+      "s1_desc": "Fungura umurongo wihariye ukoresha utumira ibindi bigo.",
+      "s2_title": "Sangiza umurongo ibindi bigo",
+      "s2_desc": "Menyesha ibigo byo mu rwego rw'amahoteli, resitora, utubari na za café ibyiza bya Imboni Serve.",
+      "s3_title": "Biyandikishe bakoresheje umurongo wawe",
+      "s3_desc": "Ikigo watumiye cyiyandikisha gikoresheje umurongo w'ubutumire wagihaye.",
+      "s4_title": "Bishyure gahunda",
+      "s4_desc": "Iyo ikigo ukoresheje umurongo wawe cyishyuye neza ubwishyu bwemewe, utangira kwemererwa komisiyo.",
+      "s5_title": "Winjize komisiyo",
+      "s5_desc": "Kurikirana komisiyo winjije, hanyuma usabe kuyibikuza igihe yujuje ibisabwa."
+    },
+    "photo_card": {
+      "line1": "Ibigo bikora neza mu kwakira abantu.",
+      "line2": "Ejo hazaza heza kurushaho."
+    },
+    "info": {
+      "title": "Amakuru arambuye kuri porogaramu",
+      "sub": "Dore amategeko agenga uko winjiza komisiyo — ni na yo urubuga rushyira mu bikorwa.",
+      "eligibility_t": "Abemerewe gutumira",
+      "eligibility_b": "Ikigo icyo ari cyo cyose gisanzwe gikoresha Imboni Serve kandi gifite gahunda yo kwiyandikisha ikora gishobora gutumira ibindi bigo byujuje ibisabwa byo mu rwego rw'amahoteli, resitora, utubari na za café. Nta gusaba kwinjira muri porogaramu cyangwa kwemezwa bisabwa kugira ngo utangire gutumira.",
+      "attribution_t": "Kwandika ikigo ku wagitumiriye",
+      "attribution_b": "Buri murongo w'ubutumire ukoreshwa rimwe gusa. Ubutumire bwa mbere bwemewe ni bwo bwandikwa burundu ku kigo, kandi ntibushobora gusimbuzwa ubundi. Bityo, ikigo kimwe ntigishobora kwandikwa ku bafatanyabikorwa babiri kugira ngo bombi bahembwe komisiyo.",
+      "commission_t": "Komisiyo",
+      "commission_b": "Winjiza komisiyo ya 15% ku mafaranga nyayo yakiriwe avuye mu bwishyu bwa gahunda yo kwiyandikisha, hatabariwemo TVA. Ibarwa hashingiwe ku bwishyu bwagenzuwe kandi bwemejwe ko bwakiriwe, aho gushingira ku giciro cyanditse ku rutonde.",
+      "duration_t": "Igihe winjiza komisiyo",
+      "duration_b": "Ushobora kwinjiza komisiyo ku nshuro zigera kuri 12 z'ubwishyu bwemewe kuri buri kigo watumiye, kandi nta gihe ntarengwa cyo kubigeraho. Ubwishyu bwa buri kwezi bubarwa nk'inshuro imwe; n'ubwishyu bw'umwaka wose na bwo bubarwa nk'inshuro imwe. Ubwishyu bwo kongera gahunda buri mwaka bukomeza kwemererwa komisiyo kugeza ubwo inshuro 12 zuzuye.",
+      "gateway_t": "Ubwishyu bwemererwa komisiyo",
+      "gateway_b": "Porogaramu igitangira, komisiyo ibarwa gusa ku bwishyu bwa gahunda ya InTouch bwagenze neza kandi bwemejwe. Ubwishyu bwanzwe, butarangiye, butarishyurwa cyangwa bwagaruwe ntibubyara komisiyo.",
+      "payout_t": "Igenzura no kubikuza komisiyo",
+      "payout_b": "Komisiyo nshya ibanza kumara iminsi 7 igenzurwa. Iyo icyo gihe kirangiye, iba iboneka. Ushobora gusaba kubikuza komisiyo imaze kwemezwa kandi iboneka ingana nibura na 10,000 RWF. Umuyobozi wa sisitemu asuzuma kandi akemeza buri busabe bwo kubikuza.",
+      "refunds_t": "Ibiciro byagabanyijwe n'amafaranga yasubijwe",
+      "refunds_b": "Komisiyo ibarwa hashingiwe ku mafaranga umukiriya yishyuye koko. Bityo, iyo igiciro cyagabanyijwe, komisiyo na yo igabanuka hakurikijwe ayo mafaranga yishyuwe. Iyo ubwishyu busubijwe umukiriya, komisiyo ijyanye n'amafaranga yasubijwe na yo irakurwaho. Niba iyo komisiyo yari yarishyuwe, amafaranga akuweho agabanywa ku yo wari kuzishyurwa ubutaha.",
+      "status_t": "Guhagarikwa no gukurwaho muri porogaramu",
+      "status_b": "Abayobozi bashobora guhagarika by'agateganyo cyangwa gukuraho umufatanyabikorwa muri porogaramu. Iyo uhagaritswe by'agateganyo, ntushobora kohereza ubutumire bushya cyangwa kwinjiza komisiyo nshya. Komisiyo wari waramaze kwemererwa iragumana agaciro, kandi ushobora kuyisaba igihe yujuje ibisabwa. Ubwishyu bwakiriwe mu gihe wari wahagaritswe ntibuzigera bukubyara komisiyo, nubwo wazasubizwa muri porogaramu. Umufatanyabikorwa wakuwemo muri porogaramu ntashobora gusaba kubikuza komisiyo.",
+      "conduct_t": "Ubutumire bukozwe mu buryo buboneye",
+      "conduct_b": "Tumira ibigo bihari koko, byujuje ibisabwa kandi wemera ko byungukirwa no gukoresha Imboni Serve. Kwitumira ubwawe, gutumira ikigo kimwe inshuro nyinshi cyangwa kohereza ubutumire bw'ubucuruzi butifuzwa birabujijwe kandi bishobora gutuma uhagarikwa."
+    },
+    "trial": {
+      "days": "iminsi",
+      "invited_t": "Ibigo watumiye",
+      "invited_b": "Buri kigo cyo mu rwego rw'amahoteli, resitora, utubari cyangwa za café cyiyandikishije gikoresheje umurongo wawe w'ubutumire gihabwa igihe cy'igerageza cy'iminsi 30 ku buntu. Icyo gihe kigifasha gusuzuma inyungu za Imboni Serve mbere yo kwishyura.",
+      "independent_t": "Ibigo byiyandikishije bitatumiwe",
+      "independent_b": "Ibigo byiyandikishije ubwabyo, bidakoresheje umurongo w'ubutumire bw'umufatanyabikorwa, bihabwa igihe gisanzwe cy'igerageza cy'iminsi 14 ku buntu."
+    },
+    "faq": {
+      "title": "Ibibazo bikunze kubazwa kuri porogaramu",
+      "q1": "Ni nde ushobora kuba Umufatanyabikorwa?",
+      "a1": "Ikigo gisanzwe gikoresha Imboni Serve kandi gifite gahunda yo kwiyandikisha ikora gishobora guhita gitangira gutumira ibindi bigo. Nta gusaba kwinjira muri porogaramu cyangwa kwemezwa bisabwa.",
+      "q2": "Ninjiza komisiyo ingana iki, kandi kugeza ryari?",
+      "a2": "Winjiza 15% by'amafaranga y'ubwishyu bwa gahunda yakiriwe, hatabariwemo TVA, kuri buri bwishyu bwemewe. Ushobora kwinjiza komisiyo ku nshuro zigera kuri 12 z'ubwishyu kuri buri kigo watumiye, kandi nta gihe ntarengwa. Ubwishyu bwa buri kwezi n'ubwo umwaka wose bubarwa nk'inshuro imwe kuri buri bwishyu.",
+      "q3": "Ni ubuhe bwishyu bwemererwa komisiyo?",
+      "a3": "Ni ubwishyu bwa gahunda ya InTouch bwonyine bwagenze neza kandi bwemejwe. Ubwishyu bwanzwe, butarangiye, butarishyurwa, bwagaruwe cyangwa bwakozwe hakoreshejwe IremboPay ntibubyara komisiyo.",
+      "q4": "Ni ryari nshobora kubikuza komisiyo nakuye?",
+      "a4": "Komisiyo ibanza kumara iminsi 7 igenzurwa, hanyuma ikaboneka. Iyo komisiyo yawe imaze kwemezwa kandi iboneka igeze nibura kuri 10,000 RWF, ushobora gusaba kuyibikuza ukoresheje Dashboard yawe.",
+      "q5": "Bigenda bite kuri komisiyo yanjye iyo ubwishyu busubijwe umukiriya?",
+      "a5": "Komisiyo ikurwaho hakurikijwe igipimo cy'amafaranga yasubijwe. Niba iyo komisiyo yari yarishyuwe, amafaranga akuweho agabanywa ku yo wari kuzishyurwa ubutaha.",
+      "q6": "Bigenda bite iyo uruhare rwanjye muri porogaramu ruhagaritswe?",
+      "a6": "Mu gihe wahagaritswe by'agateganyo, ntushobora kohereza ubutumire bushya cyangwa kwinjiza komisiyo nshya. Ubwishyu bwakiriwe muri icyo gihe ntibuzigera bukubyara komisiyo. Komisiyo wari waramaze kwemererwa iragumana agaciro kandi ushobora kuyisaba igihe yujuje ibisabwa. Umufatanyabikorwa wakuwemo muri porogaramu ntashobora gusaba kubikuza komisiyo."
+    },
+    "cta": {
+      "title": "Umuyoboro wawe w'ubucuruzi urusha agaciro uko ubitekereza",
+      "sub": "Fungura Dashboard y'Umufatanyabikorwa, ukore umurongo wawe w'ubutumire, maze utangire kwinjiza komisiyo."
+    }
   }
 }

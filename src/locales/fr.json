@@ -19,7 +19,8 @@
     "export": "Exporter",
     "import": "Importer",
     "close": "Fermer",
-    "all": "Tout"
+    "all": "Tout",
+    "minutes": "minutes"
   },
   "features_finance": {
     "title_page": "Fonctionnalités Finance — Imboni Serve",
@@ -975,6 +976,7 @@
       "tablesSeats": "Tables & Sièges",
       "menuBuilder": "Créateur de menu",
       "qrBuilder": "Créateur de QR",
+      "digitalExperience": "Expérience digitale",
       "siteBuilder": "Créateur de site",
       "templates": "Modèles",
       "content": "Contenu (CMS)",
@@ -1200,7 +1202,19 @@
     "save_menu": "Enregistrer le menu",
     "build_menu": "Créez votre menu",
     "no_categories": "Aucune catégorie pour le moment. Ajoutez votre première catégorie pour commencer.",
-    "new_item": "Nouvel article"
+    "new_item": "Nouvel article",
+    "dish_info": "Informations sur le plat",
+    "dietary_info": "Informations alimentaires",
+    "vegetarian": "Végétarien",
+    "vegan": "Végétalien",
+    "gluten_free": "Sans gluten",
+    "ingredients": "Ingrédients",
+    "cooking_method": "Mode de préparation",
+    "prep_time": "Temps de préparation",
+    "spice_level": "Niveau de piquant",
+    "allergen_warning": "Avertissement concernant les allergènes",
+    "contains": "Contient",
+    "no_additional_info": "Aucune information supplémentaire disponible pour ce plat."
   },
   "sales": {
     "title": "Ventes",
@@ -2730,5 +2744,115 @@
     "affiliate_title": "Vous cherchez le Programme d'Affiliation B2B ?",
     "affiliate_desc": "Si vous êtes un marketeur professionnel cherchant à amener des entreprises d'hôtellerie sur Imboni Serve et à gagner 15% de commissions récurrentes, vous pouvez accéder à votre portail d'affiliation ici.",
     "affiliate_btn": "Ouvrir le Portail d'Affiliation"
+  },
+  "bp": {
+    "nav": {
+      "partners": "Programme Partenaires"
+    },
+    "meta": {
+      "title": "Programme Partenaires — Imboni Serve",
+      "description": "Invitez des établissements de l'hôtellerie et de la restauration à rejoindre Imboni Serve et gagnez 15 % de commission sur leurs paiements d'abonnement éligibles, jusqu'à 12 périodes payées par établissement parrainé."
+    },
+    "hero": {
+      "eyebrow": "Programme Partenaires",
+      "title_a": "Votre réseau professionnel.",
+      "title_b": "Votre opportunité.",
+      "sub": "Mettez les établissements de l'hôtellerie et de la restauration en relation avec une technologie qui améliore leur activité. Gagnez des commissions récurrentes en leur faisant découvrir Imboni Serve.",
+      "cta_explore": "Découvrir le programme",
+      "cta_dashboard": "Voir le tableau de bord partenaire",
+      "card_rate": "Commission",
+      "card_sub": "Calculée sur les paiements d'abonnement éligibles reçus, hors TVA.",
+      "point_introduce": "Présentez Imboni Serve aux établissements",
+      "point_grow": "Aidez-les à se développer",
+      "point_earn": "Gagnez ensemble",
+      "photo_alt": "Un établissement de l'hôtellerie ou de la restauration qui utilise Imboni Serve"
+    },
+    "stats": {
+      "rate_label": "Taux de commission",
+      "rate_sub": "Calculée sur les paiements d'abonnement éligibles reçus, hors TVA.",
+      "periods_label": "Périodes payées éligibles",
+      "periods_sub": "Pour chaque établissement parrainé.",
+      "validation_value": "{{days}} jours",
+      "validation_label": "Période de validation",
+      "validation_sub": "Délai de vérification avant que les commissions deviennent disponibles.",
+      "payout_label": "Seuil minimal de retrait",
+      "payout_sub": "Montant minimal requis pour demander un versement."
+    },
+    "calc": {
+      "title": "Calculateur de commission",
+      "sub": "Estimez le montant de la commission que vous pourriez gagner.",
+      "input_label": "Paiement de l'abonnement (RWF)",
+      "vat_label": "Taux de TVA (à titre indicatif)",
+      "result": "Commission estimée",
+      "result_sub": "(15 % du montant hors TVA)",
+      "exvat": "hors TVA",
+      "disclaimer": "Cette estimation est fournie à titre indicatif. La commission réelle dépend du paiement éligible effectivement reçu et vérifié."
+    },
+    "steps": {
+      "title": "Comment ça marche",
+      "sub": "Un processus simple. De vraies opportunités.",
+      "s1_title": "Obtenez votre lien d'invitation personnel",
+      "s1_desc": "Accédez au lien unique qui vous permet d'inviter d'autres établissements.",
+      "s2_title": "Partagez-le avec d'autres établissements",
+      "s2_desc": "Faites découvrir Imboni Serve aux établissements de l'hôtellerie et de la restauration.",
+      "s3_title": "Ils s'inscrivent avec votre lien",
+      "s3_desc": "L'établissement que vous invitez s'inscrit en utilisant votre lien.",
+      "s4_title": "Ils souscrivent un abonnement",
+      "s4_desc": "Un paiement éligible effectué avec succès ouvre droit à une commission.",
+      "s5_title": "Vous gagnez des commissions",
+      "s5_desc": "Suivez vos commissions acquises et demandez leur versement lorsque les conditions sont remplies."
+    },
+    "photo_card": {
+      "line1": "Des établissements plus performants.",
+      "line2": "Un avenir meilleur."
+    },
+    "info": {
+      "title": "Détails du programme",
+      "sub": "Toutes les règles qui encadrent vos commissions — les mêmes que celles appliquées par la plateforme.",
+      "eligibility_t": "Qui peut inviter",
+      "eligibility_b": "Tout établissement utilisant déjà Imboni Serve et disposant d'un abonnement actif peut inviter d'autres établissements éligibles de l'hôtellerie et de la restauration : restaurants, cafés, bars et hôtels. Aucune candidature ni approbation n'est nécessaire pour commencer à inviter.",
+      "attribution_t": "Attribution du parrainage",
+      "attribution_b": "Chaque lien d'invitation est à usage unique. Le premier parrainage valide est enregistré définitivement pour l'établissement et ne peut pas être remplacé. Un même établissement ne peut donc pas être attribué à deux partenaires pour générer des commissions.",
+      "commission_t": "Commission",
+      "commission_b": "Vous gagnez 15 % du montant réel des paiements d'abonnement reçus, hors TVA. Le calcul repose sur les paiements vérifiés et effectivement reçus, et non sur les prix affichés.",
+      "duration_t": "Durée des commissions",
+      "duration_b": "Vous pouvez gagner des commissions sur un maximum de 12 périodes de paiement éligibles par établissement parrainé, sans limite de durée. Un paiement mensuel compte pour une période ; un paiement annuel compte également pour une période. Les renouvellements annuels continuent d'ouvrir droit à une commission jusqu'à ce que le plafond de 12 périodes soit atteint.",
+      "gateway_t": "Paiements éligibles",
+      "gateway_b": "Au lancement, seuls les paiements d'abonnement InTouch effectués avec succès et vérifiés génèrent une commission. Les transactions échouées, en attente, non payées ou remboursées ne donnent droit à aucune commission.",
+      "payout_t": "Validation et versement",
+      "payout_b": "Toute nouvelle commission est soumise à une période de validation de 7 jours. Elle devient ensuite disponible. Vous pouvez demander un versement lorsque le montant de vos commissions validées et disponibles atteint au moins 10 000 RWF. Un administrateur examine et approuve chaque demande de versement.",
+      "refunds_t": "Réductions et remboursements",
+      "refunds_b": "La commission est calculée sur le montant réellement payé : une réduction accordée sur l'abonnement diminue donc la commission dans la même proportion. En cas de remboursement, la commission correspondante est annulée proportionnellement. Si cette commission a déjà été versée, le montant à récupérer est déduit d'un versement ultérieur.",
+      "status_t": "Suspension et révocation",
+      "status_b": "Les administrateurs peuvent suspendre temporairement un partenaire ou révoquer sa participation. Une suspension bloque les nouvelles invitations et les nouvelles commissions. Les commissions déjà acquises sont conservées et peuvent toujours être versées si les conditions sont remplies. Les paiements reçus pendant une suspension ne génèrent jamais de commission, même si le partenaire est réactivé par la suite. Un partenaire révoqué ne peut pas demander de versement.",
+      "conduct_t": "Parrainages responsables",
+      "conduct_b": "Invitez de véritables établissements éligibles auxquels vous recommandez sincèrement Imboni Serve. L'auto-parrainage, les établissements en double et les invitations non sollicitées sont interdits et peuvent entraîner une suspension."
+    },
+    "trial": {
+      "days": "jours",
+      "invited_t": "Établissements que vous invitez",
+      "invited_b": "Tout établissement de l'hôtellerie ou de la restauration qui s'inscrit à l'aide de votre lien bénéficie d'un essai gratuit de 30 jours. Il dispose ainsi de suffisamment de temps pour découvrir les avantages d'Imboni Serve avant de souscrire un abonnement.",
+      "independent_t": "Inscriptions sans parrainage",
+      "independent_b": "Les établissements qui s'inscrivent de leur propre initiative, sans utiliser le lien d'un partenaire, bénéficient de la période d'essai gratuite standard de 14 jours."
+    },
+    "faq": {
+      "title": "Questions fréquentes sur le programme",
+      "q1": "Qui peut devenir partenaire ?",
+      "a1": "Tout établissement qui utilise déjà Imboni Serve et dispose d'un abonnement actif peut commencer immédiatement à inviter d'autres établissements. Aucune candidature ni approbation n'est nécessaire.",
+      "q2": "Combien puis-je gagner, et pendant combien de temps ?",
+      "a2": "Vous gagnez 15 % du montant réel du paiement d'abonnement éligible reçu, hors TVA. Vous pouvez percevoir une commission sur un maximum de 12 périodes payées par établissement parrainé, sans date d'expiration. Chaque paiement mensuel ou annuel compte pour une période.",
+      "q3": "Quels paiements donnent droit à une commission ?",
+      "a3": "Seuls les paiements d'abonnement InTouch effectués avec succès et vérifiés sont éligibles. Les transactions échouées, en attente, non payées ou remboursées, ainsi que les paiements effectués via IremboPay, ne génèrent aucune commission.",
+      "q4": "Quand puis-je retirer mes commissions ?",
+      "a4": "Les commissions sont soumises à une période de validation de 7 jours, puis deviennent disponibles. Dès que le montant de vos commissions validées et disponibles atteint au moins 10 000 RWF, vous pouvez demander un versement depuis votre tableau de bord.",
+      "q5": "Que devient ma commission si un paiement est remboursé ?",
+      "a5": "La commission est annulée proportionnellement au montant remboursé. Si elle a déjà été versée, le montant correspondant est déduit d'un versement ultérieur.",
+      "q6": "Que se passe-t-il si ma participation au programme est suspendue ?",
+      "a6": "Pendant une suspension, vous ne pouvez ni envoyer de nouvelles invitations ni gagner de nouvelles commissions. Les paiements reçus pendant cette période ne génèrent jamais de commission. Les commissions déjà acquises sont conservées et peuvent toujours être versées si les conditions sont remplies. Un partenaire révoqué ne peut pas demander de versement."
+    },
+    "cta": {
+      "title": "Votre réseau a plus de valeur que vous ne le pensez",
+      "sub": "Ouvrez votre tableau de bord partenaire, créez votre lien d'invitation et commencez à gagner des commissions."
+    }
   }
 }
