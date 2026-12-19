@@ -25,7 +25,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '../auth/[...nextauth]'
-import { requiresFeature } from '@/lib/middleware/withFeatureCheck'
+import { requirePlatformAdmin } from '@/lib/middleware/platform-admin.middleware'
 
 // Financial Intelligence Services
 import { FinancialHealthService } from '@/lib/services/intelligence/financial-health.service'
@@ -60,12 +60,9 @@ async function baseHandler(
       return res.status(401).json({ error: 'Unauthorized' })
     }
 
-    // Platform-wide aggregates — executive/admin access only.
-    // Tenant OWNER must not receive cross-business data.
-    const userRoles = ((session.user as any).roles || [(session.user as any).role]) as string[]
-    if (!userRoles.some((r: string) => ['CFO', 'ADMIN', 'EXECUTIVE'].includes(r))) {
-      return res.status(403).json({ error: 'Forbidden - CFO access required' })
-    }
+    // Platform-wide aggregates: authorization is enforced by the exported
+    // requirePlatformAdmin wrapper (explicit, DB-verified platform principal).
+    // No tenant role — including a tenant ADMIN — can reach this handler.
 
     // Fetch all dashboard data in parallel with caching
     const [
@@ -177,5 +174,6 @@ async function baseHandler(
   }
 }
 
-// Apply commercial enforcement: Dashboard analytics requires analytics feature
-export default requiresFeature('hasBasicReports')(baseHandler)
+// Platform-wide dashboard: platform-admin authorization only. Tenant plan
+// entitlements (requiresFeature) are not the access control for this route.
+export default requirePlatformAdmin(baseHandler)

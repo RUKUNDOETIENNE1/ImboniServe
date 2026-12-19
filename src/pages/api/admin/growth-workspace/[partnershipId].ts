@@ -1,3 +1,4 @@
+import { requirePlatformAdmin } from '@/lib/middleware/platform-admin.middleware'
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '../../auth/[...nextauth]'
@@ -529,4 +530,4 @@ function computeOpportunities(params: {
   return opportunities
 }
 
-export default withRateLimit(handler, { windowMs: 60000, maxRequests: 100 })
+export default requirePlatformAdmin(withRateLimit(handler, { windowMs: 60000, maxRequests: 100 }))

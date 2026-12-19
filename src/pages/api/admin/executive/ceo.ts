@@ -1,3 +1,4 @@
+import { requirePlatformAdmin } from '@/lib/middleware/platform-admin.middleware'
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { getServerSession } from 'next-auth/next'
 import { authOptions } from '@/pages/api/auth/[...nextauth]'
@@ -453,4 +454,4 @@ function computeFinancialScore(
   return Math.max(0, Math.min(100, score))
 }
 
-export default handler
+export default requirePlatformAdmin(handler)

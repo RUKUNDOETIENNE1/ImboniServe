@@ -1,5 +1,5 @@
+import { requirePlatformAdmin } from '@/lib/middleware/platform-admin.middleware'
 import type { NextApiRequest, NextApiResponse } from 'next'
-import { requireRole } from '@/lib/middleware/auth.middleware'
 import { PaymentMetricsService } from '@/lib/services/payment-metrics.service'
 
 async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -20,4 +20,4 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
   }
 }
 
-export default requireRole(['ADMIN'], true)(handler)
+export default requirePlatformAdmin(handler)

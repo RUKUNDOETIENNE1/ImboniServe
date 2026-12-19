@@ -1,7 +1,6 @@
+import { requirePlatformAdmin } from '@/lib/middleware/platform-admin.middleware'
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { prisma } from '@/lib/prisma'
-import { requireAuth, requireRole } from '@/lib/middleware/auth.middleware'
-
 async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method === 'GET') {
     const page = parseInt((req.query.page as string) || '1', 10)
@@ -37,4 +36,4 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
   return res.status(405).json({ error: 'Method not allowed' })
 }
 
-export default requireAuth(requireRole(['ADMIN'])(handler))
+export default requirePlatformAdmin(handler)

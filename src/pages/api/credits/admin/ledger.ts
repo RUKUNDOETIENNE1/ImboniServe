@@ -1,3 +1,4 @@
+import { requirePlatformAdmin } from '@/lib/middleware/platform-admin.middleware'
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/pages/api/auth/[...nextauth]';
@@ -38,4 +39,4 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
   return res.status(200).json(successResponse(result.entries, undefined));
 }
 
-export default withErrorHandler(handler);
+export default requirePlatformAdmin(withErrorHandler(handler));

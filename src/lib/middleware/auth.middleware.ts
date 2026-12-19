@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { getServerSession } from 'next-auth/next'
 import { authOptions } from '@/pages/api/auth/[...nextauth]'
+import { verifyPlatformAdmin } from '@/lib/auth/platform-identity'
 
 type ApiHandler = (req: NextApiRequest, res: NextApiResponse) => Promise<any> | any
 
@@ -81,14 +82,28 @@ export function requireRole(allowedRoles: string[], verifyInDb: boolean = false)
         return res.status(403).json({ error: 'No valid roles found' })
       }
 
-      const hasRole = allowedRoles.some((role: string) => sanitizedRoles.includes(role))
+      // `ADMIN` is platform authority, not a tenant role: it only counts for an
+      // active account explicitly designated platform admin in the database,
+      // regardless of what the JWT or the (DB-refreshed) role array says.
+      let platformVerified = false
+      if (sanitizedRoles.includes('ADMIN') || allowedRoles.includes('ADMIN')) {
+        try {
+          platformVerified = (await verifyPlatformAdmin(userId)) !== null
+        } catch (error) {
+          console.error('Platform admin verification error:', error)
+          return res.status(500).json({ error: 'Role verification failed' })
+        }
+      }
+      const effectiveRoles = platformVerified ? sanitizedRoles : sanitizedRoles.filter((r: string) => r !== 'ADMIN')
+
+      const hasRole = allowedRoles.some((role: string) => effectiveRoles.includes(role))
 
       if (!hasRole) {
         return res.status(403).json({ error: 'Forbidden: Insufficient permissions' })
       }
 
       // Attach verified roles to request for downstream use
-      ;(req as any).userRoles = sanitizedRoles
+      ;(req as any).userRoles = effectiveRoles
 
       return handler(req, res)
     }

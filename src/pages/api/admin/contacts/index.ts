@@ -1,5 +1,5 @@
+import { requirePlatformAdmin } from '@/lib/middleware/platform-admin.middleware'
 import type { NextApiRequest, NextApiResponse } from 'next'
-import { requireRole } from '@/lib/middleware/auth.middleware'
 import { prisma } from '@/lib/prisma'
 
 async function handler(
@@ -75,4 +75,4 @@ async function handler(
   }
 }
 
-export default requireRole(['ADMIN'])(handler)
+export default requirePlatformAdmin(handler)

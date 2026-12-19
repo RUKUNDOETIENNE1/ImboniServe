@@ -105,10 +105,14 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
         vatCollectedCents = Math.round(totalRevenueCents - (totalRevenueCents / (1 + taxRate / 100)))
       }
 
-      // Check if already closed
+      // Check if already closed — scoped to THIS business. Without
+      // entityId/entityType, Tenant A's CLOSE_DAY record made Tenant B's
+      // report read isClosed=true and blocked their POST (cross-tenant).
       const existingReport = await prisma.auditLog.findFirst({
         where: {
           action: 'CLOSE_DAY',
+          entityType: 'Business',
+          entityId: businessId,
           metadata: { path: ['date'], equals: dayStart.toISOString().split('T')[0] },
         },
       })
@@ -268,10 +272,14 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       const dateStr = dayStart.toISOString().split('T')[0]
 
       const result = await prisma.$transaction(async (tx) => {
-        // 1. Check if already closed (within transaction to prevent race)
+        // 1. Check if already closed (within transaction to prevent race).
+        // Tenant-scoped: the close marker carries entityId=businessId, so
+        // another business closing the same date must not block this one.
         const existing = await tx.auditLog.findFirst({
           where: {
             action: 'CLOSE_DAY',
+            entityType: 'Business',
+            entityId: businessId,
             metadata: { path: ['date'], equals: dateStr },
           },
         })

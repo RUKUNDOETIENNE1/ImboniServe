@@ -9,6 +9,7 @@ declare module 'next-auth' {
       image?: string | null
       phone?: string | null
       roles?: string[]
+      isPlatformAdmin?: boolean
     } | null
   }
 }

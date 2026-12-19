@@ -1,7 +1,6 @@
+import { requirePlatformAdmin } from '@/lib/middleware/platform-admin.middleware'
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { AdminService } from '@/lib/services/admin.service'
-import { requireRole } from '@/lib/middleware/auth.middleware'
-
 async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method === 'GET') {
     try {
@@ -15,4 +14,4 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
   return res.status(405).json({ error: 'Method not allowed' })
 }
 
-export default requireRole(['ADMIN'])(handler)
+export default requirePlatformAdmin(handler)

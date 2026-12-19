@@ -1,10 +1,12 @@
+import { requirePlatformAdmin } from '@/lib/middleware/platform-admin.middleware'
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '../../auth/[...nextauth]'
 import { prisma } from '@/lib/prisma'
 import { AffiliateService } from '@/lib/services/affiliate.service'
+import { isPlatformAdminRecord } from '@/lib/auth/platform-identity'
 
-export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+async function handler(req: NextApiRequest, res: NextApiResponse) {
   try {
     const session = await getServerSession(req, res, authOptions)
     if (!session?.user?.email) {
@@ -15,7 +17,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       where: { email: session.user.email },
     })
 
-    if (!user?.roles.includes('ADMIN')) {
+    if (!isPlatformAdminRecord(user)) {
       return res.status(403).json({ error: 'Admin access required' })
     }
 
@@ -64,3 +66,5 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(500).json({ error: error.message || 'Internal server error' })
   }
 }
+
+export default requirePlatformAdmin(handler)

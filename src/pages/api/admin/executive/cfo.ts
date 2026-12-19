@@ -1,3 +1,4 @@
+import { requirePlatformAdmin } from '@/lib/middleware/platform-admin.middleware'
 import { NextApiRequest, NextApiResponse } from 'next'
 import { getServerSession } from 'next-auth/next'
 import { authOptions } from '@/pages/api/auth/[...nextauth]'
@@ -18,7 +19,7 @@ import { SubscriptionWatchdogService } from '@/lib/services/watchdog/subscriptio
 import { ExecutiveSummaryService } from '@/lib/services/intelligence/executive-summary.service'
 import { subDays, startOfMonth } from 'date-fns'
 
-export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' })
   }
@@ -445,3 +446,5 @@ function computeForecastConfidence(
   if (health.revenueGrowth.status === 'STRONG' || health.revenueGrowth.status === 'MODERATE') confidence += 10
   return Math.min(100, confidence)
 }
+
+export default requirePlatformAdmin(handler)

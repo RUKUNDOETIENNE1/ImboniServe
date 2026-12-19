@@ -1,0 +1,13 @@
+-- Explicit platform-administrator designation (security remediation R2).
+--
+-- Platform authority is no longer inferred from the tenant-assignable
+-- "ADMIN" role value. A user is a platform administrator only when this
+-- column is true AND the account is active.
+--
+-- SECURE DEFAULT: every existing and every new user gets false. No existing
+-- ADMIN account is promoted automatically. Legitimate platform administrators
+-- must be provisioned explicitly after the production account census
+-- (see docs/security/TENANT-ADMIN-CROSS-BUSINESS-ACCESS-REMEDIATION-REPORT.md).
+--
+-- Additive, metadata-only on PostgreSQL 11+ (constant default); no table rewrite.
+ALTER TABLE "User" ADD COLUMN "isPlatformAdmin" BOOLEAN NOT NULL DEFAULT false;

@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '../auth/[...nextauth]'
 import { prisma } from '@/lib/prisma'
+import { isPlatformAdminRecord } from '@/lib/auth/platform-identity'
 import { FounderPartnerService } from '@/lib/services/founder-partner.service'
 import { withRateLimit } from '@/lib/middleware/withRateLimit'
 
@@ -13,7 +14,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
         return res.status(401).json({ error: 'Unauthorized' })
       }
       const user = await prisma.user.findUnique({ where: { email: session.user.email } })
-      if (!user?.roles.includes('ADMIN')) {
+      if (!isPlatformAdminRecord(user)) {
         return res.status(403).json({ error: 'Admin access required' })
       }
 
@@ -50,7 +51,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       let onboardedBy: string | undefined
       if (session?.user?.email) {
         const user = await prisma.user.findUnique({ where: { email: session.user.email } })
-        if (user?.roles.includes('ADMIN')) {
+        if (isPlatformAdminRecord(user)) {
           onboardedBy = user.id
         }
       }

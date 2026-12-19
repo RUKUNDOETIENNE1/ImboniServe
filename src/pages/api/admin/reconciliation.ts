@@ -1,9 +1,10 @@
+import { requirePlatformAdmin } from '@/lib/middleware/platform-admin.middleware'
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { getServerSession } from 'next-auth/next'
 import { authOptions } from '@/pages/api/auth/[...nextauth]'
 import { ReconciliationService } from '@/lib/services/reconciliation.service'
 
-export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+async function handler(req: NextApiRequest, res: NextApiResponse) {
   const session = await getServerSession(req, res, authOptions)
   const roles: string[] = (session?.user as any)?.roles || []
   if (!session?.user || !roles.includes('ADMIN')) return res.status(403).json({ error: 'Forbidden' })
@@ -29,3 +30,5 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   return res.status(405).end()
 }
+
+export default requirePlatformAdmin(handler)

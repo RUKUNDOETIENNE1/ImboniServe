@@ -58,11 +58,9 @@ export interface PolicyCheckResult {
  * - Expired subscribers receive no entitlements
  */
 export function getEffectivePlanCode(context: CommercialContext): PlanCode | null {
-  // Admin users bypass commercial restrictions (for support purposes only)
-  if (context.isAdmin) {
-    return 'ENTERPRISE' // Admins have full access
-  }
-  
+  // Platform-admin identity confers no business entitlement: entitlements
+  // always derive from the business's own trial/subscription. context.isAdmin
+  // is retained for telemetry only.
   // Check if in active trial
   const now = new Date()
   const inTrial = context.trialEndDate && now < context.trialEndDate
@@ -267,11 +265,8 @@ function getUpgradePlanForResource(resource: ResourceType): PlanCode {
  * Check if subscription is active
  */
 export function isSubscriptionActive(context: CommercialContext): boolean {
-  // Admin always has access
-  if (context.isAdmin) {
-    return true
-  }
-  
+  // Platform-admin identity confers no subscription status; the business's own
+  // trial/subscription decides.
   // Check if in trial
   const now = new Date()
   const inTrial = context.trialEndDate && now < context.trialEndDate

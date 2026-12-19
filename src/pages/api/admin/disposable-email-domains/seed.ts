@@ -1,7 +1,6 @@
+import { requirePlatformAdmin } from '@/lib/middleware/platform-admin.middleware'
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { prisma } from '@/lib/prisma'
-import { requireAuth, requireRole } from '@/lib/middleware/auth.middleware'
-
 const STARTER_DOMAINS = [
   'mailinator.com',
   '10minutemail.com',
@@ -21,4 +20,4 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
   return res.status(200).json({ inserted: result.count })
 }
 
-export default requireAuth(requireRole(['ADMIN'])(handler))
+export default requirePlatformAdmin(handler)

@@ -9,7 +9,9 @@
  *
  * Options:
  *   gracePeriodDays — extra days allowed after endDate (default 3)
- *   exemptRoles     — roles that bypass the check (default ['ADMIN', 'OWNER'])
+ *   exemptRoles     — tenant roles that bypass the check (default none).
+ *                     Platform admins (session.user.isPlatformAdmin, DB-verified)
+ *                     are always exempt; the legacy ADMIN role value is NOT.
  */
 
 import type { NextApiRequest, NextApiResponse } from 'next'
@@ -28,7 +30,7 @@ export function withSubscriptionCheck(
   handler: ApiHandler,
   options: SubscriptionCheckOptions = {}
 ): ApiHandler {
-  const { gracePeriodDays = 3, exemptRoles = ['ADMIN'] } = options
+  const { gracePeriodDays = 3, exemptRoles = [] } = options
 
   return async (req: NextApiRequest, res: NextApiResponse) => {
     const session = await getServerSession(req, res, authOptions)
@@ -39,8 +41,8 @@ export function withSubscriptionCheck(
     const userRoles: string[] = (session.user as any).roles || [(session.user as any).role] || []
     const businessId: string | null = (session.user as any).businessId
 
-    // Exempt certain roles from subscription checks
-    if (userRoles.some(r => exemptRoles.includes(r))) {
+    // Exempt verified platform admins and explicitly listed tenant roles
+    if ((session.user as any).isPlatformAdmin === true || userRoles.some(r => exemptRoles.includes(r))) {
       return handler(req, res)
     }
 

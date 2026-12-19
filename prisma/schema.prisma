@@ -61,6 +61,7 @@ model User {
   whatsappEnabled              Boolean                     @default(false)
   whatsappNumber               String?
   isActive                     Boolean                     @default(true)
+  isPlatformAdmin              Boolean                     @default(false)
   lastLoginAt                  DateTime?
   supplierId                   String?                     @unique
   createdAt                    DateTime                    @default(now())

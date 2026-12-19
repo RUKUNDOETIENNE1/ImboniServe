@@ -102,6 +102,30 @@ jest.mock('@/lib/die/intelligence-core/intelligence-snapshot.builder', () => ({
 jest.mock('@/lib/die/control-plane/background/ecosystem-monitor', () => ({
   ecosystemMonitor: { getPluginHealthSummary: jest.fn().mockResolvedValue({ ok: true }) },
 }))
+// queues.ts throws at import time without REDIS_URL; the dashboard handlers
+// pull it in transitively via queue-watchdog.service. These tests exercise the
+// authorization gate only, so stub the queue module.
+jest.mock('@/lib/die/queue/queues', () => {
+  const queueStub = {
+    getJobCounts: jest.fn().mockResolvedValue({}),
+    getJobs: jest.fn().mockResolvedValue([]),
+    add: jest.fn().mockResolvedValue({}),
+    close: jest.fn().mockResolvedValue(undefined),
+  }
+  return {
+    extractQueue: queueStub,
+    intelligenceQueue: queueStub,
+    extractDLQ: queueStub,
+    intelligenceDLQ: queueStub,
+    getQueueMetrics: jest.fn().mockResolvedValue({ processed: 0, failed: 0, active: 0 }),
+    getIntelligenceQueueMetrics: jest.fn().mockResolvedValue({ processed: 0, failed: 0, active: 0 }),
+    markJobActive: jest.fn(), markJobCompleted: jest.fn(), markJobFailed: jest.fn(),
+    markIntelJobActive: jest.fn(), markIntelJobCompleted: jest.fn(), markIntelJobFailed: jest.fn(),
+    getFailedJobs: jest.fn().mockResolvedValue([]),
+    getFailedIntelligenceJobs: jest.fn().mockResolvedValue([]),
+    checkQueueHealth: jest.fn().mockResolvedValue({ ok: true }),
+  }
+})
 
 // Payment-completion dependencies
 jest.mock('@/lib/services/smart-dining-slip.service', () => ({
@@ -256,8 +280,18 @@ describe('Executive dashboard authorization (platform-wide data)', () => {
     expect(res.statusCode).toBe(403)
   })
 
-  it('ADMIN passes the role gate on /api/dashboard/ceo (may fail downstream, never 401/403)', async () => {
+  it('tenant ADMIN is denied from /api/dashboard/ceo (platform authority requires isPlatformAdmin)', async () => {
     mockGetServerSession.mockResolvedValue({ user: { id: 'a1', role: 'ADMIN', roles: ['ADMIN'], businessId: 'biz-1' } })
+    mockPrisma.user.findUnique.mockResolvedValue({ id: 'a1', email: 't@x', isActive: true, isPlatformAdmin: false })
+    const ceoHandler = (await import('@/pages/api/dashboard/ceo')).default
+    const { req, res } = reqRes({ method: 'GET' })
+    await ceoHandler(req, res)
+    expect(res.statusCode).toBe(403)
+  })
+
+  it('explicit platform admin passes the gate on /api/dashboard/ceo (may fail downstream, never 401/403)', async () => {
+    mockGetServerSession.mockResolvedValue({ user: { id: 'p1', role: 'ADMIN', roles: ['ADMIN'], isPlatformAdmin: true } })
+    mockPrisma.user.findUnique.mockResolvedValue({ id: 'p1', email: 'p@x', isActive: true, isPlatformAdmin: true })
     const ceoHandler = (await import('@/pages/api/dashboard/ceo')).default
     const { req, res } = reqRes({ method: 'GET' })
     await ceoHandler(req, res)

@@ -5,6 +5,7 @@ import bcrypt from 'bcryptjs'
 import type { JWT } from 'next-auth/jwt'
 
 import { prisma } from '@/lib/prisma'
+import { verifyPlatformAdmin } from '@/lib/auth/platform-identity'
 import { AuthOTPService } from '@/lib/services/auth-otp.service'
 import { SecurityEventService } from '@/lib/services/security-event.service'
 import { logAuthDebug, redactedEmail } from '@/lib/utils/auth-debug'
@@ -40,6 +41,7 @@ type AppSession = Session & {
     subscriptionStatus?: string
     trialEndDate?: Date | null
     editorialRoles?: string[]
+    isPlatformAdmin?: boolean
   }
 }
 
@@ -237,8 +239,25 @@ export const authOptions: NextAuthOptions = {
       const t = token as AppJWT
       if (s.user) {
         ;(s.user as any).id = t.sub
-        s.user.roles = t.roles
-        s.user.role = t.role // backward-compat
+        // Platform-authority normalization: `ADMIN` in a session means a
+        // DB-verified platform administrator (User.isPlatformAdmin) and nothing
+        // else. A tenant account that holds the legacy ADMIN role value has it
+        // removed from the session, so no route that still reads
+        // session.user.roles can mistake it for platform authority. The DB is
+        // consulted only for tokens that claim ADMIN; fails closed on error.
+        let sessionRoles: string[] = Array.isArray(t.roles) ? t.roles : []
+        let isPlatformAdmin = false
+        if (sessionRoles.includes('ADMIN')) {
+          try {
+            isPlatformAdmin = (await verifyPlatformAdmin(t.sub)) !== null
+          } catch {
+            isPlatformAdmin = false
+          }
+          if (!isPlatformAdmin) sessionRoles = sessionRoles.filter(r => r !== 'ADMIN')
+        }
+        s.user.roles = sessionRoles
+        s.user.role = t.role && sessionRoles.includes(t.role) ? t.role : sessionRoles[0] // backward-compat
+        s.user.isPlatformAdmin = isPlatformAdmin
         s.user.businessId = t.businessId
         s.user.planCode = t.planCode
         s.user.subscriptionStatus = t.subscriptionStatus
