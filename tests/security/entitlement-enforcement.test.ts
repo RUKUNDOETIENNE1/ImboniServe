@@ -549,7 +549,7 @@ describe('EntitlementGrantService.createGrant', () => {
   }
 
   function allowAdmin() {
-    prisma.user.findUnique.mockResolvedValue({ roles: ['ADMIN'], isActive: true })
+    prisma.user.findUnique.mockResolvedValue({ id: 'admin-1', roles: ['ADMIN'], isActive: true, isPlatformAdmin: true })
     prisma.business.findUnique.mockResolvedValue({ id: 'biz-1' })
     prisma.plan.findUnique.mockResolvedValue({ id: 'plan-pro', isActive: true })
     prisma.entitlementGrant.create.mockImplementation(async ({ data }: any) => ({ id: 'g-1', ...data }))
@@ -638,7 +638,7 @@ describe('EntitlementGrantService.revokeGrant', () => {
   })
 
   it('revocation claims via CAS: revokedAt null + actor + reason recorded (history preserved, no delete)', async () => {
-    prisma.user.findUnique.mockResolvedValue({ roles: ['ADMIN'], isActive: true })
+    prisma.user.findUnique.mockResolvedValue({ id: 'admin-1', roles: ['ADMIN'], isActive: true, isPlatformAdmin: true })
     prisma.entitlementGrant.updateMany.mockResolvedValue({ count: 1 })
     prisma.entitlementGrant.findUnique.mockResolvedValue({ id: 'g-1', businessId: 'biz-1', revokedAt: new Date(), revokedByUserId: 'admin-1', revokedReason: 'policy violation' })
 
@@ -659,7 +659,7 @@ describe('EntitlementGrantService.revokeGrant', () => {
   })
 
   it('rejects revoking a missing or already-revoked grant', async () => {
-    prisma.user.findUnique.mockResolvedValue({ roles: ['ADMIN'], isActive: true })
+    prisma.user.findUnique.mockResolvedValue({ id: 'admin-1', roles: ['ADMIN'], isActive: true, isPlatformAdmin: true })
     prisma.entitlementGrant.updateMany.mockResolvedValue({ count: 0 })
     prisma.entitlementGrant.findUnique.mockResolvedValue(null)
     await expect(
@@ -673,7 +673,7 @@ describe('EntitlementGrantService.revokeGrant', () => {
   })
 
   it('requires a non-empty revocation reason', async () => {
-    prisma.user.findUnique.mockResolvedValue({ roles: ['ADMIN'], isActive: true })
+    prisma.user.findUnique.mockResolvedValue({ id: 'admin-1', roles: ['ADMIN'], isActive: true, isPlatformAdmin: true })
     await expect(
       EntitlementGrantService.revokeGrant({ grantId: 'g-1', reason: '  ', actorUserId: 'admin-1' })
     ).rejects.toMatchObject({ code: 'INVALID_INPUT' })
