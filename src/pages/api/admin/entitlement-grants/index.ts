@@ -5,6 +5,7 @@ import { EntitlementGrantService, EntitlementGrantError } from '@/lib/services/e
 import { prisma } from '@/lib/prisma'
 import { successResponse, errorResponse } from '@/lib/api/response-helpers'
 import { withErrorHandler } from '@/lib/middleware/error-handler.middleware'
+import { requirePlatformAdmin } from '@/lib/middleware/platform-admin.middleware'
 
 /**
  * GET  /api/admin/entitlement-grants?businessId=  — grant history
@@ -83,4 +84,4 @@ export function sendGrantError(res: NextApiResponse, err: unknown) {
   throw err
 }
 
-export default withErrorHandler(handler)
+export default requirePlatformAdmin(withErrorHandler(handler))

@@ -70,8 +70,8 @@ function res() {
 const req = (overrides: any = {}) =>
   ({ method: 'GET', query: {}, body: {}, headers: {}, ...overrides }) as any
 
-function adminActor(roles: string[] = ['ADMIN'], isActive = true) {
-  prisma.user.findUnique.mockResolvedValue({ roles, isActive })
+function adminActor(roles: string[] = ['ADMIN'], isActive = true, isPlatformAdmin = true) {
+  prisma.user.findUnique.mockResolvedValue({ roles, isActive, isPlatformAdmin })
 }
 const adminSession = () =>
   (getServerSession as jest.Mock).mockResolvedValue({ user: { id: 'admin-1', email: 'a@x.com' } })
@@ -94,7 +94,7 @@ describe('P2 authorization matrix (service-level, DB-verified)', () => {
     ['FINANCE'], ['CFO'], ['OPERATIONS_MANAGER'], ['SUPPORT'],
     ['OWNER'], ['MANAGER'], ['CUSTOM_ROLE_X'],
   ])('%s cannot create or revoke grants', async (role) => {
-    adminActor([role])
+    adminActor([role], true, false)
     await expect(EntitlementGrantService.createGrant(base)).rejects.toMatchObject({ code: 'FORBIDDEN' })
     await expect(
       EntitlementGrantService.revokeGrant({ grantId: 'g', reason: 'r', actorUserId: 'u-1' })
@@ -220,7 +220,7 @@ describe('P2 listGrantsForBusiness + getEffectiveTrialEnd', () => {
     expect(prisma.entitlementGrant.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { businessId: 'b-1' }, orderBy: { createdAt: 'desc' } })
     )
-    adminActor(['SUPPORT'])
+    adminActor(['SUPPORT'], true, false)
     await expect(
       EntitlementGrantService.listGrantsForBusiness({ businessId: 'b-1', actorUserId: 'u' })
     ).rejects.toMatchObject({ code: 'FORBIDDEN' })
@@ -273,7 +273,7 @@ describe('P2 admin grant routes', () => {
     expect(r.status).toHaveBeenCalledWith(401)
 
     adminSession()
-    adminActor(['SUPPORT'])
+    adminActor(['SUPPORT'], true, false)
     r = res()
     await grantsIndexHandler(req({ query: { businessId: 'b' } }), r)
     expect(r.status).toHaveBeenCalledWith(403)
@@ -370,7 +370,7 @@ describe('P2 legacy workflow rewires', () => {
 
   it('ops-intel extendTrial requires a reason', async () => {
     ;(getServerSession as jest.Mock).mockResolvedValue({ user: { id: 'admin-1', email: 'a@x.com' } })
-    prisma.user.findUnique.mockResolvedValue({ roles: ['ADMIN'], isActive: true })
+    prisma.user.findUnique.mockResolvedValue({ roles: ['ADMIN'], isActive: true, isPlatformAdmin: true })
     const r = res()
     await opsIntelHandler(req({
       method: 'PATCH',
@@ -381,7 +381,7 @@ describe('P2 legacy workflow rewires', () => {
 
   it('ops-intel extendTrial creates a TRIAL grant: end = max(trialEnd, now) + days', async () => {
     ;(getServerSession as jest.Mock).mockResolvedValue({ user: { id: 'admin-1', email: 'a@x.com' } })
-    prisma.user.findUnique.mockResolvedValue({ roles: ['ADMIN'], isActive: true })
+    prisma.user.findUnique.mockResolvedValue({ id: 'admin-1', roles: ['ADMIN'], isActive: true, isPlatformAdmin: true })
     prisma.business.findUnique.mockResolvedValue({ id: 'b-1', trialEndDate: daysFromNow(10), approvalStatus: 'APPROVED' })
     prisma.plan.findUnique.mockResolvedValue({ id: 'pro-1', isActive: true })
     prisma.entitlementGrant.create.mockImplementation(async ({ data }: any) => ({ id: 'g', ...data }))
@@ -404,6 +404,7 @@ describe('P2 legacy workflow rewires', () => {
 
   it('sales-pipeline PUT cannot write trial dates but still updates CRM fields', async () => {
     ;(getServerSession as jest.Mock).mockResolvedValue({ user: { id: 'admin-1', roles: ['ADMIN'] } })
+    prisma.user.findUnique.mockResolvedValue({ roles: ['ADMIN'], isActive: true, isPlatformAdmin: true })
     prisma.business.update.mockResolvedValue({ id: 'b-1' })
     prisma.activityLog.create.mockResolvedValue({})
     const r = res()

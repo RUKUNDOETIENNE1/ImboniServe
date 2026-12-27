@@ -21,6 +21,7 @@
  */
 
 import { prisma } from '@/lib/prisma'
+import { verifyPlatformAdmin } from '@/lib/auth/platform-identity'
 import { SecurityEventService } from '@/lib/services/security-event.service'
 
 export type GrantType = 'TRIAL' | 'COMPLIMENTARY'
@@ -40,11 +41,10 @@ export class EntitlementGrantError extends Error {
 }
 
 async function requireVerifiedAdmin(actorUserId: string): Promise<void> {
-  const actor = await prisma.user.findUnique({
-    where: { id: actorUserId },
-    select: { roles: true, isActive: true }
-  })
-  if (!actor || !actor.isActive || !actor.roles.includes('ADMIN')) {
+  // DB-verified platform-admin boundary (User.isPlatformAdmin), never the
+  // tenant role array: a legacy ADMIN role value confers no grant authority.
+  const actor = await verifyPlatformAdmin(actorUserId)
+  if (!actor) {
     await SecurityEventService.log({
       userId: actorUserId,
       eventType: 'ENTITLEMENT_GRANT_DENIED',

@@ -4,6 +4,7 @@ import { authOptions } from '@/pages/api/auth/[...nextauth]'
 import { EntitlementGrantService } from '@/lib/services/entitlement-grant.service'
 import { successResponse, errorResponse } from '@/lib/api/response-helpers'
 import { withErrorHandler } from '@/lib/middleware/error-handler.middleware'
+import { requirePlatformAdmin } from '@/lib/middleware/platform-admin.middleware'
 import { sendGrantError } from '../index'
 
 /**
@@ -42,4 +43,4 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
   }
 }
 
-export default withErrorHandler(handler)
+export default requirePlatformAdmin(withErrorHandler(handler))

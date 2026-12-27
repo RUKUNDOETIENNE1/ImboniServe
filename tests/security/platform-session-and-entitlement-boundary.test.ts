@@ -172,7 +172,9 @@ describe('E. entitlement and subscription boundary', () => {
       planCode: 'STARTER',
       subscriptionStatus: 'NONE',
       trialEndDate: null,
+      subscriptionStartDate: null,
       subscriptionEndDate: null,
+      entitlementGrants: [],
       isAdmin: false,
       ...over,
     })
@@ -195,6 +197,7 @@ describe('E. entitlement and subscription boundary', () => {
       isAdmin: true,
       planCode: 'STARTER',
       subscriptionStatus: 'ACTIVE',
+      subscriptionStartDate: new Date(Date.now() - 86_400_000),
       subscriptionEndDate: new Date(Date.now() + 86_400_000),
     })
     expect(policy.getEffectivePlanCode(c)).toBe('STARTER')
@@ -204,7 +207,7 @@ describe('E. entitlement and subscription boundary', () => {
     const trial = ctx({ trialEndDate: new Date(Date.now() + 86_400_000) })
     expect(policy.getEffectivePlanCode(trial)).toBe('PROFESSIONAL')
     expect(policy.checkFeatureAccess(trial, 'hasStaffManagement').allowed).toBe(true)
-    const active = ctx({ planCode: 'BUSINESS', subscriptionStatus: 'ACTIVE', subscriptionEndDate: new Date(Date.now() + 86_400_000) })
+    const active = ctx({ planCode: 'BUSINESS', subscriptionStatus: 'ACTIVE', subscriptionStartDate: new Date(Date.now() - 86_400_000), subscriptionEndDate: new Date(Date.now() + 86_400_000) })
     expect(policy.getEffectivePlanCode(active)).toBe('BUSINESS')
     expect(policy.isSubscriptionActive(active)).toBe(true)
     expect(policy.isSubscriptionActive(ctx())).toBe(false)
