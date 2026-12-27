@@ -18,6 +18,8 @@ const prismaMock: any = {
   userStaffRole: { findMany: jest.fn() },
   securityEvent: { create: jest.fn() },
 }
+// Interactive transactions get the same mock as the tx client
+prismaMock.$transaction = jest.fn((cb: any) => cb(prismaMock))
 jest.mock('@/lib/prisma', () => ({ prisma: prismaMock }))
 
 // Pusher mock
@@ -72,6 +74,18 @@ describe('Kitchen & Sales API (RBAC smoke)', () => {
     jest.resetAllMocks()
     // Re-establish persistent mocks after reset
     prismaMock.userStaffRole.findMany.mockResolvedValue([])
+    prismaMock.$transaction.mockImplementation((cb: any) => cb(prismaMock))
+    // withFeatureCheck loads the business (with plan + subscriptions) by session businessId.
+    // Stage entitlement contract (fail-closed since d5068c2): a business with
+    // no subscription, no grants and no trial is denied (402). An in-trial
+    // business receives PROFESSIONAL entitlements — hasKitchenTickets included.
+    prismaMock.business.findUnique.mockResolvedValue({
+      id: BIZ1,
+      trialEndDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+      plan: { code: 'STARTER' },
+      subscriptions: [],
+      entitlementGrants: [],
+    })
     ;(getServerSession as jest.Mock).mockResolvedValue(null)
     ;(SalesService.getSales as jest.Mock).mockResolvedValue({ sales: [], total: 0 })
   })
@@ -105,7 +119,7 @@ describe('Kitchen & Sales API (RBAC smoke)', () => {
   it('Kitchen POST /kitchen/update-status: MANAGER can move pending→accepted (200)', async () => {
     mockSession({ roles: ['MANAGER'], businessId: BIZ1 })
     prismaMock.sale.findUnique.mockResolvedValueOnce({ id: ORDER1, kitchenStatus: 'pending', businessId: BIZ1 })
-    prismaMock.sale.update.mockResolvedValueOnce({ id: ORDER1, businessId: BIZ1, orderNumber: 'ORD-1' })
+    prismaMock.sale.update.mockResolvedValueOnce({ id: ORDER1, businessId: BIZ1, orderNumber: 'ORD-1', items: [], table: null, participant: null })
 
     const { req, res } = createReqRes({ method: 'POST', body: { orderId: ORDER1, newStatus: 'accepted' } })
     await kitchenUpdateHandler(req, res)

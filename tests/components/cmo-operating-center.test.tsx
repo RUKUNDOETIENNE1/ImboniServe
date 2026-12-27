@@ -168,7 +168,7 @@ describe('CMO Operating Center Components', () => {
 
     it('renders restaurant growth', () => {
       render(<GrowthPulse data={mockPulseData} />)
-      expect(screen.getByText('Restaurant Growth (7d)')).toBeInTheDocument()
+      expect(screen.getByText('Hospitality Business Growth (7d)')).toBeInTheDocument()
     })
 
     it('renders campaign momentum', () => {
@@ -365,7 +365,7 @@ describe('CMO Operating Center Components', () => {
 
     it('renders city density', () => {
       render(<RegionalGrowthIntelligence data={mockRegionalGrowth} />)
-      expect(screen.getByText('Restaurant Density by City')).toBeInTheDocument()
+      expect(screen.getByText('Hospitality Business Density by City')).toBeInTheDocument()
     })
 
     it('renders untapped regions', () => {

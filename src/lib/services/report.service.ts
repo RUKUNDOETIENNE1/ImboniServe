@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma'
+import { completedRevenueWhere } from '@/lib/revenue/completed-revenue'
 import { SalesService } from './sales.service'
 import { ProfitService } from './profit.service'
 import { InventoryService } from './inventory.service'
@@ -24,6 +25,9 @@ export class ReportService {
       by: ['paymentMethod'],
       where: {
         businessId: businessId,
+        // Canonical revenue rule: only payment-completed sales contribute to
+        // the revenue breakdown by payment method.
+        ...completedRevenueWhere(),
         createdAt: {
           gte: dayStart,
           lte: dayEnd,
@@ -96,7 +100,7 @@ export class ReportService {
           gte: startDate,
           lte: endDate,
         },
-        paymentStatus: 'COMPLETED',
+        ...completedRevenueWhere(),
       },
       _sum: {
         totalAmountCents: true,

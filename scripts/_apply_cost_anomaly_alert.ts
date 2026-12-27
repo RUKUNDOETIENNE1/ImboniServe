@@ -1,3 +1,4 @@
+import '../safety/require-confirmed-db' // G2-A db-safety-guard: fail closed on non-disposable DB target
 /**
  * Apply CostAnomalyAlert table migration.
  * This table was dropped in 20260324_add_smart_menu_intelligence and needs

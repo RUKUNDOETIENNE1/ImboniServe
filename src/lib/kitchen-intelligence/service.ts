@@ -16,9 +16,9 @@ import {
   getOrGenerateReport,
   getOperationalEvents,
   queryHistoricalKnowledge,
-  buildTimeRange,
+  explicitTimeRange,
 } from '@/lib/intelligence/integration-helper'
-import type { PipelineContext } from '@/lib/intelligence'
+import type { IntelligenceContext, KnowledgeCategory } from '@/lib/intelligence'
 
 export class KitchenIntelligenceService {
   /**
@@ -68,10 +68,9 @@ export class KitchenIntelligenceService {
       if (request.includeHistorical) {
         const historicalStart = Date.now()
         
-        historicalContext = await this.retrieveHistoricalContext(
-          request.businessId,
-          ['kitchen', 'station', 'preparation', 'bottleneck', 'recovery']
-        )
+        // IKB records are categorized by knowledge type (observation/pattern/issue/...),
+        // not platform domain — no category filter retrieves all tenant knowledge.
+        historicalContext = await this.retrieveHistoricalContext(request.businessId)
         
         diagnostics.historicalRetrievalTime = Date.now() - historicalStart
         diagnostics.historicalQueriesExecuted = historicalContext ? 1 : 0
@@ -118,15 +117,15 @@ export class KitchenIntelligenceService {
     period: any
   ): Promise<any> {
     try {
-      const timeRange = buildTimeRange(period.period, period.customRange)
-
+      // KitchenReportingPeriod carries explicit startTime/endTime — use them directly;
+      // buildTimeRange only understands named periods and 'lunch'/'dinner' are not among them.
+      const timeRange = explicitTimeRange(period)
       const events = await getOperationalEvents({
         businessId,
         timeRange: {
           start: timeRange.start,
           end: timeRange.end,
         },
-        eventTypes: ['kitchen', 'order', 'preparation', 'station'],
       })
 
       if (events.length === 0) {
@@ -134,12 +133,13 @@ export class KitchenIntelligenceService {
         return null
       }
 
-      const context: PipelineContext = {
+      const context: IntelligenceContext = {
         businessId,
         timeRange: {
           start: timeRange.start,
           end: timeRange.end,
           label: timeRange.label,
+          durationMinutes: timeRange.durationMinutes,
         },
         timezone: 'Africa/Kigali',
         locale: 'en-RW',
@@ -175,7 +175,7 @@ export class KitchenIntelligenceService {
    */
   private async retrieveHistoricalContext(
     businessId: string,
-    categories: string[]
+    categories?: KnowledgeCategory[]
   ): Promise<any> {
     try {
       const knowledge = await queryHistoricalKnowledge(businessId, categories, 100)
@@ -216,13 +216,13 @@ export class KitchenIntelligenceService {
   }
 
   /**
-   * Get specific kitchen report by ID
+   * Get specific kitchen report by ID. Tenant-scoped: a report is only returned to its own business.
    */
-  async getReportById(reportId: string): Promise<KitchenIntelligenceReport | null> {
+  async getReportById(reportId: string, businessId: string): Promise<KitchenIntelligenceReport | null> {
     try {
       const { prisma } = await import('@/lib/prisma')
-      const report = await prisma.intelligenceReport.findUnique({
-        where: { id: reportId },
+      const report = await prisma.intelligenceReport.findFirst({
+        where: { id: reportId, businessId },
       })
       return report ? (report.data as any) : null
     } catch (error) {

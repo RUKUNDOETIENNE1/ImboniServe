@@ -4,6 +4,7 @@
  */
 
 import { prisma } from '@/lib/prisma'
+import { isCompletedRevenueSale } from '@/lib/revenue/completed-revenue'
 import { subDays } from 'date-fns'
 
 export interface CustomerHealthScore {
@@ -150,7 +151,7 @@ export class CustomerHealthScoreService {
 
     // Check last 10 sales for payment issues
     const recentSales = sales.slice(0, 10)
-    const successfulPayments = recentSales.filter((s) => s.paymentStatus === 'PAID').length
+    const successfulPayments = recentSales.filter(isCompletedRevenueSale).length
     const successRate = successfulPayments / recentSales.length
 
     if (successRate >= 0.95) return 100 // 95%+ success

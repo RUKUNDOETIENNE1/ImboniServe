@@ -51,6 +51,7 @@ interface BusinessDetail {
   salesStatus?: string | null
   trialStartDate?: string | null
   trialEndDate?: string | null
+  effectiveTrialEnd?: string | null
   nextAction?: string | null
   nextActionDate?: string | null
   nextActionCompleted: boolean
@@ -150,21 +151,11 @@ export default function SalesPipelineDetailPage() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           <div className="bg-white rounded-2xl shadow-sm border border-slate-200/60 p-6">
             <p className="text-sm text-slate-600 mb-1">Trial Start</p>
-            <input
-              type="date"
-              defaultValue={data.trialStartDate ? new Date(data.trialStartDate).toISOString().slice(0,10) : ''}
-              onChange={(e) => handleUpdate({ trialStartDate: e.target.value })}
-              className="mt-1 w-full bg-slate-100 rounded-xl px-3 py-2 text-sm"
-            />
+            <p className="mt-1 text-sm text-slate-800">{formatDate(data.trialStartDate)}</p>
           </div>
           <div className="bg-white rounded-2xl shadow-sm border border-slate-200/60 p-6">
             <p className="text-sm text-slate-600 mb-1">Trial End</p>
-            <input
-              type="date"
-              defaultValue={data.trialEndDate ? new Date(data.trialEndDate).toISOString().slice(0,10) : ''}
-              onChange={(e) => handleUpdate({ trialEndDate: e.target.value })}
-              className="mt-1 w-full bg-slate-100 rounded-xl px-3 py-2 text-sm"
-            />
+            <p className="mt-1 text-sm text-slate-800">{formatDate(data.effectiveTrialEnd ?? data.trialEndDate)}</p>
             <p className={`mt-3 text-sm ${data.daysLeft !== null && data.daysLeft <= 3 ? 'text-red-600 font-semibold' : 'text-slate-600'}`}>
               {data.daysLeft !== null ? (data.daysLeft >= 0 ? `${data.daysLeft} days left` : 'Expired') : '—'}
             </p>

@@ -11,12 +11,16 @@ import { createMockFeeConfig } from '../../utils/mock-data';
 
 // Must import AFTER mock is set up
 import { calculateBusinessPayout } from '@/lib/services/business-payout.service';
-import { calculateFeeAmount, FeeType } from '@/lib/services/platform-fee.service';
+import { calculateFeeAmount, clearFeeCache, FeeType } from '@/lib/services/platform-fee.service';
 
 describe('Business Commission & Payout Calculations', () => {
 
   beforeEach(() => {
     resetAllMocks();
+    // getPlatformFee() caches fee configs for 60s in a module-level Map that
+    // resetAllMocks() cannot clear — invalidate it so each test's mocked rate
+    // is the one actually read.
+    clearFeeCache();
     // Default: return 5% from database
     mockPrisma.platformFeeConfig.findFirst.mockResolvedValue(
       createMockFeeConfig({ feeType: 'BUSINESS_COMMISSION', feePercent: 5.0 })
@@ -77,6 +81,13 @@ describe('Business Commission & Payout Calculations', () => {
   // ─── Dynamic Fee Changes ──────────────────────────────────────────
 
   describe('Dynamic Fee from Unified System', () => {
+
+    // getPlatformFee() caches fee configs for 60s in a module-level Map that
+    // resetAllMocks() cannot clear — invalidate it so each test's mocked rate
+    // is the one actually read.
+    beforeEach(() => {
+      clearFeeCache();
+    });
 
     test('uses 3% when admin changes commission rate', async () => {
       mockPrisma.platformFeeConfig.findFirst.mockReset();

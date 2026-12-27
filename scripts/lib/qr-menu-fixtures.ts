@@ -1,3 +1,4 @@
+import '../safety/require-safe-db' // G2-A db-safety-guard: fail closed on non-disposable DB target
 import { nanoid } from 'nanoid'
 import { prisma } from '@/lib/prisma'
 import { pluginRunner } from '@/lib/die/plugins/runtime/plugin-runner'

@@ -71,12 +71,13 @@ export interface MenuOverview {
 
 export interface MenuPerformanceScore {
   overall: number
+  /** Only dimensions the pipeline actually measured are present. */
   dimensions: {
-    popularity: number
-    efficiency: number
-    consistency: number
-    completion: number
-    operational: number
+    popularity?: number
+    efficiency?: number
+    consistency?: number
+    completion?: number
+    operational?: number
   }
   trend: 'improving' | 'stable' | 'declining'
   historicalComparison?: {

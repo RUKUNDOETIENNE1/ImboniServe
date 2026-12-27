@@ -4,6 +4,7 @@
  */
 
 import { prisma } from '@/lib/prisma';
+import { completedRevenueWhere } from '@/lib/revenue/completed-revenue';
 
 export class AnalyticsInsightsService {
   /**
@@ -62,6 +63,7 @@ export class AnalyticsInsightsService {
           businessId,
           createdAt: { gte: since },
           isPaid: true, // Sale.isPaid boolean field
+          ...completedRevenueWhere(),
         },
       },
       select: {

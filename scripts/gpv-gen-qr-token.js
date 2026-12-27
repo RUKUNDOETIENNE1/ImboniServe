@@ -1,3 +1,4 @@
+require('./safety/require-safe-db.js') // G2-A db-safety-guard: fail closed on non-disposable DB target
 // GPV-D010: Generate QR access token via API
 const http = require('http');
 const { PrismaClient } = require('@prisma/client');

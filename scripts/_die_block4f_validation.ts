@@ -1,3 +1,4 @@
+import './safety/require-safe-db' // G2-A db-safety-guard: fail closed on non-disposable DB target
 /**
  * Block 4F Validation Suite — Human Review + API Layer
  *

@@ -15,9 +15,9 @@ import {
   getOrGenerateReport,
   getOperationalEvents,
   queryHistoricalKnowledge,
-  buildTimeRange,
+  explicitTimeRange,
 } from '@/lib/intelligence/integration-helper'
-import type { PipelineContext } from '@/lib/intelligence'
+import type { IntelligenceContext, KnowledgeCategory } from '@/lib/intelligence'
 
 export class MenuIntelligenceService {
   async generateReport(request: MenuIntelligenceRequest): Promise<MenuIntelligenceResponse> {
@@ -53,10 +53,9 @@ export class MenuIntelligenceService {
       let historicalContext = null
       if (request.includeHistorical) {
         const historicalStart = Date.now()
-        historicalContext = await this.retrieveHistoricalContext(
-          request.businessId,
-          ['menu', 'dish', 'popularity', 'cancellation', 'modification']
-        )
+        // IKB records are categorized by knowledge type, not domain — no filter
+        // retrieves all tenant knowledge (previous domain names matched nothing).
+        historicalContext = await this.retrieveHistoricalContext(request.businessId)
         diagnostics.historicalRetrievalTime = Date.now() - historicalStart
         diagnostics.historicalQueriesExecuted = historicalContext ? 1 : 0
       }
@@ -81,11 +80,14 @@ export class MenuIntelligenceService {
 
   private async retrieveIntelligenceReport(businessId: string, period: any): Promise<any> {
     try {
-      const timeRange = buildTimeRange(period.period, period.customRange)
+      // MenuReportingPeriod carries explicit startTime/endTime — use them directly;
+      // buildTimeRange only understands named periods and 'this_month' is not among them.
+      const timeRange = explicitTimeRange(period)
+      // Full operational stream: eventTypes filters match event types, not categories.
+      // Menu-relevant analysis is scoped by the pipeline, not by pre-filtering events.
       const events = await getOperationalEvents({
         businessId,
         timeRange: { start: timeRange.start, end: timeRange.end },
-        eventTypes: ['menu', 'dish', 'order'],
       })
       
       if (events.length === 0) {
@@ -93,9 +95,9 @@ export class MenuIntelligenceService {
         return null
       }
       
-      const context: PipelineContext = {
+      const context: IntelligenceContext = {
         businessId,
-        timeRange: { start: timeRange.start, end: timeRange.end, label: timeRange.label },
+        timeRange: { start: timeRange.start, end: timeRange.end, label: timeRange.label, durationMinutes: timeRange.durationMinutes },
         timezone: 'Africa/Kigali',
         locale: 'en-RW',
         scope: { scoring: true, problems: true, patterns: true, recommendations: true },
@@ -112,7 +114,7 @@ export class MenuIntelligenceService {
     }
   }
 
-  private async retrieveHistoricalContext(businessId: string, categories: string[]): Promise<any> {
+  private async retrieveHistoricalContext(businessId: string, categories?: KnowledgeCategory[]): Promise<any> {
     try {
       const knowledge = await queryHistoricalKnowledge(businessId, categories, 100)
       return { knowledge, hasData: knowledge.total > 0 }
@@ -137,10 +139,10 @@ export class MenuIntelligenceService {
     }
   }
 
-  async getReportById(reportId: string) {
+  async getReportById(reportId: string, businessId: string) {
     try {
       const { prisma } = await import('@/lib/prisma')
-      const report = await prisma.intelligenceReport.findUnique({ where: { id: reportId } })
+      const report = await prisma.intelligenceReport.findFirst({ where: { id: reportId, businessId } })
       return report ? (report.data as any) : null
     } catch (error) {
       console.error('Failed to get report by ID:', error)

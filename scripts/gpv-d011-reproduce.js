@@ -1,3 +1,4 @@
+require('./safety/require-safe-db.js') // G2-A db-safety-guard: fail closed on non-disposable DB target
 // GPV-D011 Reproduction: Z-Report GET endpoint defect
 // Reproduces the bug where reservation.groupBy uses invalid `date` field
 const http = require('http');

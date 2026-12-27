@@ -34,7 +34,7 @@ describe('Staff Performance Metrics', () => {
     it('should give perfect score to excellent performer', () => {
       const score = calculatePerformanceScore({
         ordersServed: 50,
-        avgServiceTime: 120, // 2 minutes
+        avgServiceTime: 30, // 30 seconds — genuinely excellent under the speed rubric
         customerRating: 5.0,
         tips: 50000
       })

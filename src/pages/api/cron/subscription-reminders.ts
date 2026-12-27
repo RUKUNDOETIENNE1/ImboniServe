@@ -9,6 +9,7 @@ import { prisma } from '@/lib/prisma'
 import { EmailService } from '@/lib/services/email.service'
 import { SubscriptionStatus } from '@prisma/client'
 import { getBusinessDayBoundary } from '@/lib/utils/timezone'
+import { SubscriptionEngine } from '@/lib/payments/subscription.engine'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST' && req.method !== 'GET') {
@@ -24,6 +25,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   try {
     console.log('[Subscription Reminders] Starting cron job...')
+
+    // G2-D.5: run the ACTIVE → GRACE_PERIOD → EXPIRED lifecycle transition
+    // before evaluating reminder windows.
+    const lifecycle = await SubscriptionEngine.processExpiredSubscriptions()
+    console.log('[Subscription Reminders] Expiry processing:', lifecycle)
 
     const now = new Date()
     const reminders = []

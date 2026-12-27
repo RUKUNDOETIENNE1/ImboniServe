@@ -1,3 +1,4 @@
+import '../safety/require-safe-db' // G2-A db-safety-guard: fail closed on non-disposable DB target
 /**
  * DIE Block 4A+4B Intelligence Validation
  * ==========================================

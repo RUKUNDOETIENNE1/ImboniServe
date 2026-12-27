@@ -55,8 +55,10 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
       return res.status(403).json({ error: 'Forbidden' })
     }
 
-    if (sale.paymentStatus === 'COMPLETED') {
-      return res.status(409).json({ error: 'Order already marked as paid' })
+    // R9: terminal payment states cannot be re-confirmed. PAID/REFUNDED
+    // orders are closed — a refunded order is permanently closed (Option A).
+    if (sale.paymentStatus === 'COMPLETED' || sale.paymentStatus === 'PAID' || sale.paymentStatus === 'REFUNDED') {
+      return res.status(409).json({ error: 'Order payment is already in a terminal state' })
     }
 
     const now = new Date()

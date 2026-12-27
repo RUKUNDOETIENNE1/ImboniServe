@@ -63,8 +63,7 @@ export default function TermsAndConditions() {
                 <h3 className="font-semibold text-amber-900 mb-2">Fee Policy</h3>
                 <ul className="list-disc list-inside text-gray-700 space-y-2">
                   <li><strong>Rate:</strong> {feePercent}% of the transaction amount (VAT included)</li>
-                  <li><strong>Minimum Fee:</strong> RWF 100</li>
-                  <li><strong>Maximum Fee:</strong> RWF 3,500</li>
+                  <li><strong>Cap:</strong> None — the fee is exactly {feePercent}% for every digital payment</li>
                   <li><strong>Applies To:</strong> Card payments and mobile money transactions</li>
                   <li><strong>Does NOT Apply To:</strong> Cash payments</li>
                   <li><strong>Tips:</strong> Excluded from fee calculation</li>
@@ -107,7 +106,7 @@ export default function TermsAndConditions() {
             <section>
               <h2 className="text-2xl font-semibold text-imboni-blue mb-3">5. Payment Terms</h2>
               <p className="text-gray-700">
-                Payments are processed through our secure payment gateway (IremboPay). By using digital payment methods, 
+                Payments are processed through our secure payment gateway (InTouch). By using digital payment methods,
                 you authorize us to charge the transaction amount plus applicable convenience fees. Refunds are subject 
                 to our refund policy and may take 7-14 business days to process.
               </p>
@@ -180,8 +179,7 @@ export default function TermsAndConditions() {
                 <h3 className="font-semibold text-amber-900 mb-2">Politique de frais</h3>
                 <ul className="list-disc list-inside text-gray-700 space-y-2">
                   <li><strong>Taux:</strong> {feePercent}% du montant de la transaction (TVA incluse)</li>
-                  <li><strong>Frais minimum:</strong> RWF 100</li>
-                  <li><strong>Frais maximum:</strong> RWF 3,500</li>
+                  <li><strong>Plafond :</strong> Aucun — les frais sont exactement {feePercent}% pour chaque paiement numérique</li>
                   <li><strong>S'applique à:</strong> Paiements par carte et Mobile Money</li>
                   <li><strong>Ne s'applique pas à:</strong> Paiements en espèces</li>
                   <li><strong>Pourboires:</strong> Exclus du calcul des frais</li>
@@ -222,7 +220,7 @@ export default function TermsAndConditions() {
             <section>
               <h2 className="text-2xl font-semibold text-imboni-blue mb-3">5. Modalités de Paiement</h2>
               <p className="text-gray-700">
-                Les paiements sont traités via notre passerelle sécurisée (IremboPay). En utilisant un moyen de paiement numérique,
+                Les paiements sont traités via notre passerelle sécurisée (InTouch). En utilisant un moyen de paiement numérique,
                 vous nous autorisez à prélever le montant de la transaction ainsi que les frais applicables. Les remboursements suivent
                 notre politique de remboursement et peuvent prendre 7 à 14 jours ouvrables.
               </p>
@@ -296,8 +294,7 @@ export default function TermsAndConditions() {
                 <h3 className="font-semibold text-amber-900 mb-2">Politiki y'Amafaranga</h3>
                 <ul className="list-disc list-inside text-gray-700 space-y-2">
                   <li><strong>Igipimo:</strong> {feePercent}% cy'amafaranga yose (harimo TVA)</li>
-                  <li><strong>Amafaranga Make:</strong> RWF 100</li>
-                  <li><strong>Amafaranga Menshi:</strong> RWF 3,500</li>
+                  <li><strong>Igipimo Cyagara:</strong> Nta kigaragara — amafaranga ya serivisi ari {feePercent}% gusa kuri buri kwishyura kwa digitale</li>
                   <li><strong>Bikoreshwa:</strong> Ikarita na Mobile Money</li>
                   <li><strong>Ntibikoreshwa:</strong> Amafaranga (cash)</li>
                   <li><strong>Ibishimbo:</strong> Ntibashyirwamo amafaranga ya serivisi</li>
@@ -342,7 +339,7 @@ export default function TermsAndConditions() {
             <section>
               <h2 className="text-2xl font-semibold text-imboni-blue mb-3">5. Amabwiriza yo Kwishyura</h2>
               <p className="text-gray-700">
-                Kwishyura bikorwa binyuze mu rubuga rufite umutekano (IremboPay). Ukoresheje uburyo bwo kwishyura kuri sisitemu, 
+                Kwishyura bikorwa binyuze mu rubuga rufite umutekano (InTouch). Ukoresheje uburyo bwo kwishyura kuri sisitemu, 
                 uduha uburenganzira bwo gukurikirana amafaranga hamwe n'amafaranga ya serivisi. Gusubiza amafaranga bikurikiza 
                 politiki yacu kandi bishobora gufata iminsi 7-14 y'akazi.
               </p>

@@ -19,6 +19,7 @@ import { logger } from '@/lib/logger'
 import { CustomerService } from '@/lib/services/customer.service'
 import { LoyaltyService } from '@/lib/services/loyalty.service'
 import { normalizePhone } from '@/lib/utils/phone'
+import { completedRevenueWhere } from '@/lib/revenue/completed-revenue'
 
 const log = logger.child({ service: 'guest-recognition' })
 
@@ -165,6 +166,7 @@ export class GuestRecognitionService {
             customerId,
             businessId,
             isPaid: true,
+            ...completedRevenueWhere(),
           },
         },
         _count: { quantity: true },
@@ -192,6 +194,7 @@ export class GuestRecognitionService {
           customerId,
           businessId,
           isPaid: true,
+          ...completedRevenueWhere(),
         },
         select: {
           id: true,
@@ -216,6 +219,7 @@ export class GuestRecognitionService {
             customerId,
             businessId,
             isPaid: true,
+            ...completedRevenueWhere(),
           },
         },
         select: {

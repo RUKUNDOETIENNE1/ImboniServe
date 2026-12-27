@@ -15,6 +15,9 @@ jest.mock('@/lib/prisma', () => ({
       findUnique: jest.fn(),
       update: jest.fn(),
     },
+    // Stage 10c / R10-14: the fulfilment claim/activation markers are
+    // conditional raw UPDATEs (rows affected: 1 = this caller won).
+    $executeRaw: jest.fn(),
   },
 }))
 
@@ -116,7 +119,7 @@ describe('addon payment-success webhook security', () => {
 
   it('activates add-on for authenticated request on verified SUCCESS transaction', async () => {
     prisma.paymentTransaction.findUnique.mockResolvedValue(successTxn)
-    prisma.paymentTransaction.update.mockResolvedValue(successTxn)
+    prisma.$executeRaw.mockResolvedValue(1)
     const response = res()
     await handler(
       req({ transactionId: 'txn-1', status: 'SUCCESS' }, { authorization: `Bearer ${CRON}` }),
@@ -124,6 +127,21 @@ describe('addon payment-success webhook security', () => {
     )
     expect(response.statusCode).toBe(200)
     expect(upgradeToPro).toHaveBeenCalledWith('biz-1')
+    // claim + activation marker, and never a blind status/rawRequest write
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2)
+    expect(prisma.paymentTransaction.update).not.toHaveBeenCalled()
+  })
+
+  it('does not fulfil when the claim is lost to a concurrent handler (409, retryable)', async () => {
+    prisma.paymentTransaction.findUnique.mockResolvedValue(successTxn)
+    prisma.$executeRaw.mockResolvedValue(0) // claim lost
+    const response = res()
+    await handler(
+      req({ transactionId: 'txn-1', status: 'SUCCESS' }, { authorization: `Bearer ${CRON}` }),
+      response
+    )
+    expect(response.statusCode).toBe(409)
+    expect(upgradeToPro).not.toHaveBeenCalled()
   })
 
   it('refuses to activate when transaction is still PENDING (forgery defense)', async () => {

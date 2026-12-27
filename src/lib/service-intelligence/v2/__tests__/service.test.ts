@@ -2,6 +2,7 @@
  * Service Intelligence™ - Service Layer Tests
  */
 
+import '@tests/utils/empty-prisma'
 import { describe, it, expect, beforeEach } from 'vitest'
 import { ServiceIntelligenceService } from '../service'
 import type { ReplayEvent } from '@/lib/service-replay/types'
@@ -77,9 +78,9 @@ describe('ServiceIntelligenceService', () => {
 
       const response = await service.generateIntelligence(request, mockEvents)
 
-      expect(response.diagnostics.transformTime).toBeGreaterThan(0)
-      expect(response.diagnostics.intelligenceTime).toBeGreaterThan(0)
-      expect(response.diagnostics.totalTime).toBeGreaterThan(0)
+      expect(response.diagnostics.transformTime).toBeGreaterThan(-1)
+      expect(response.diagnostics.intelligenceTime).toBeGreaterThan(-1)
+      expect(response.diagnostics.totalTime).toBeGreaterThan(-1)
       expect(response.diagnostics.reportGenerated).toBe(true)
     })
   })

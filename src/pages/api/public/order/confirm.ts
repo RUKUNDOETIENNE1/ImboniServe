@@ -33,7 +33,8 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       select: {
         id: true,
         status: true,
-        customerConfirmedAt: true
+        customerConfirmedAt: true,
+        paymentStatus: true
       }
     })
 
@@ -45,11 +46,43 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       return res.status(400).json({ error: 'Order already confirmed' })
     }
 
+    // R9 / Option A: a refunded order is permanently closed — it must never
+    // be re-confirmed, re-dispatched to the kitchen, or reopened.
+    if (sale.paymentStatus === 'REFUNDED') {
+      return res.status(409).json({ error: 'This order has been refunded and is permanently closed' })
+    }
+
     if (!confirmed) {
-      await prisma.sale.update({
-        where: { id: orderId },
-        data: { status: 'CANCELLED' }
+      // Stage 10a / D2: the cancel write is conditional at the database
+      // boundary. A concurrent payment completion (COMPLETED/PAID) or refund
+      // (REFUNDED) landing between the pre-read above and this write can
+      // never be overwritten by a guest cancellation — the updateMany
+      // predicate is evaluated under the row lock at write time.
+      const cancelClaim = await prisma.sale.updateMany({
+        where: {
+          id: orderId,
+          customerConfirmedAt: null,
+          paymentStatus: { notIn: ['COMPLETED', 'PAID', 'REFUNDED'] },
+        },
+        data: { status: 'CANCELLED' },
       })
+
+      if (cancelClaim.count === 0) {
+        const current = await prisma.sale.findUnique({
+          where: { id: orderId },
+          select: { paymentStatus: true },
+        })
+        if (current && ['COMPLETED', 'PAID', 'REFUNDED'].includes(current.paymentStatus)) {
+          return res.status(409).json({
+            error: 'This order has been paid or refunded and can no longer be cancelled',
+            code: 'ORDER_NOT_CANCELLABLE',
+          })
+        }
+        return res.status(409).json({
+          error: 'Order can no longer be cancelled',
+          code: 'ORDER_NOT_CANCELLABLE',
+        })
+      }
 
       // Shadow: mark delivery cancelled (read-only)
       try {

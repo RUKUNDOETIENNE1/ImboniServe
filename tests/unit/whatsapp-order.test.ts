@@ -9,6 +9,7 @@
 const mockPrisma = {
   user: { findFirst: jest.fn() },
   table: { findFirst: jest.fn() },
+  business: { findUnique: jest.fn() },
   menuItem: { findFirst: jest.fn(), findMany: jest.fn(), findUnique: jest.fn() },
   sale: { create: jest.fn(), findUnique: jest.fn() },
   whatsAppMessage: { findFirst: jest.fn(), create: jest.fn(), delete: jest.fn() },
@@ -41,7 +42,14 @@ function mockHappyPath() {
   mockPrisma.user.findFirst.mockResolvedValue(STAFF)
   mockPrisma.table.findFirst.mockResolvedValue(TABLE)
   mockPrisma.menuItem.findFirst.mockResolvedValue(TEA)
-  mockPrisma.menuItem.findMany.mockResolvedValue([])
+  // G2-C: the canonical Order Engine bulk-resolves items via findMany and
+  // reads tax/currency from the Business record.
+  mockPrisma.menuItem.findMany.mockImplementation(({ where }: any) =>
+    Promise.resolve([TEA].filter(mi => (where?.id?.in ?? []).includes(mi.id)))
+  )
+  mockPrisma.business.findUnique.mockResolvedValue({
+    ownerId: 'u1', taxMode: 'INCLUSIVE', taxRate: 18, currency: 'USD',
+  })
   mockPrisma.sale.create.mockResolvedValue({
     id: 'sale-1', businessId: 'b1', orderNumber: 'ORD-X', orderSource: 'WHATSAPP',
     tableId: 't1', table: TABLE, business: { currency: 'USD' },

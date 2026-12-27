@@ -22,6 +22,7 @@ const prismaMock: any = {
   },
   business: {
     findFirst: jest.fn(),
+    findUnique: jest.fn(),
     create: jest.fn(),
   },
   securityEvent: {
@@ -84,6 +85,13 @@ function createReqRes({ method, query = {}, body }: { method: string; query?: an
 describe('Seats & Table-Seats API (RBAC smoke)', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    // withFeatureCheck loads business (with plan + subscriptions) by session businessId
+    prismaMock.business.findUnique.mockResolvedValue({
+      id: 'biz-1',
+      trialEndDate: null,
+      plan: { code: 'STARTER' },
+      subscriptions: [],
+    })
   })
 
   it('GET /api/tables/[id]/seats (tables.read): CASHIER allowed (200)', async () => {

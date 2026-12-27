@@ -5,6 +5,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
+import { prisma } from '@/lib/prisma'
 import { createPortfolioIntelligenceService, createDashboardBuilder } from '@/lib/multi-location-intelligence'
 
 export async function POST(request: NextRequest) {
@@ -26,10 +27,24 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Organization ID not found' }, { status: 400 })
     }
 
+    // Tenant isolation: restaurantIds are used as businessIds for per-business reads, so they
+    // must be restricted to businesses the caller actually owns/operates.
+    const owned = await prisma.business.findMany({
+      where: { ownerId: session.user.id },
+      select: { id: true },
+    })
+    const allowed = new Set([session.user.businessId, ...owned.map((b) => b.id)].filter(Boolean) as string[])
+    const scopedRestaurantIds = (Array.isArray(restaurantIds) ? restaurantIds : []).filter((id) =>
+      allowed.has(id)
+    )
+    if (scopedRestaurantIds.length === 0) {
+      return NextResponse.json({ error: 'No accessible restaurants in selection' }, { status: 403 })
+    }
+
     const service = createPortfolioIntelligenceService()
     const response = await service.generateReport({
       organizationId,
-      restaurantIds,
+      restaurantIds: scopedRestaurantIds,
       reportingPeriod,
       includeHistorical: includeHistorical ?? true,
       includeComparisons: includeComparisons ?? true,

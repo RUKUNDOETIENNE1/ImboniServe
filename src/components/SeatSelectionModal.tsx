@@ -14,6 +14,11 @@ interface SeatSelectionModalProps {
   tableId: string
   tempId: string
   tableSessionId?: string
+  accessToken?: string | null
+  /** True while the guest access token is still being acquired. */
+  tokenPending?: boolean
+  /** Re-run guest token acquisition after a failure. */
+  onRetryToken?: () => void
   onSeatSelected: (seatId: string, sessionToken: string, seatLabel: string) => void
   onSkip: () => void
   onClose: () => void
@@ -23,6 +28,9 @@ export default function SeatSelectionModal({
   tableId,
   tempId,
   tableSessionId,
+  accessToken,
+  tokenPending = false,
+  onRetryToken,
   onSeatSelected,
   onSkip,
   onClose
@@ -57,6 +65,12 @@ export default function SeatSelectionModal({
   }
 
   const handleSeatClick = async (seat: Seat) => {
+    // Seat locks are authorized by the guest QR token — never submit before
+    // it has been acquired, or the request is guaranteed to 401.
+    if (!accessToken) {
+      setError('Failed to obtain access token')
+      return
+    }
     if (!seat.isAvailable || locking) return
 
     setSelectedSeatId(seat.id)
@@ -66,7 +80,10 @@ export default function SeatSelectionModal({
     try {
       const response = await fetch('/api/seats/lock', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
         body: JSON.stringify({
           seatId: seat.id,
           tempId,
@@ -81,7 +98,7 @@ export default function SeatSelectionModal({
           setError('This seat was just taken. Please choose another.')
           await loadSeats() // Refresh availability
         } else {
-          throw new Error(data.error || 'Failed to lock seat')
+          throw new Error('Failed to lock seat')
         }
         return
       }
@@ -109,7 +126,7 @@ export default function SeatSelectionModal({
         <div className="flex items-center justify-between p-6 border-b">
           <div className="flex items-center gap-3">
             <Users className="w-6 h-6 text-blue-600" />
-            <h2 className="text-2xl font-bold text-gray-900">Select Your Seat</h2>
+            <h2 className="text-2xl font-bold text-gray-900">{'Select Your Seat'}</h2>
           </div>
           <button
             onClick={onClose}
@@ -121,10 +138,29 @@ export default function SeatSelectionModal({
 
         {/* Content */}
         <div className="p-6 overflow-y-auto max-h-[60vh]">
-          {loading ? (
+          {!accessToken ? (
+            tokenPending ? (
+              <div className="flex flex-col items-center justify-center py-12">
+                <Loader2 className="w-12 h-12 text-blue-600 animate-spin mb-4" />
+                <p className="text-gray-600">{'Loading available seats...'}</p>
+              </div>
+            ) : (
+              <div className="bg-red-50 border border-red-200 rounded-lg p-4 mb-4">
+                <p className="text-red-700">{'Failed to obtain access token'}</p>
+                {onRetryToken && (
+                  <button
+                    onClick={onRetryToken}
+                    className="mt-2 text-sm text-red-600 hover:text-red-800 underline"
+                  >
+                    {'Try again'}
+                  </button>
+                )}
+              </div>
+            )
+          ) : loading ? (
             <div className="flex flex-col items-center justify-center py-12">
               <Loader2 className="w-12 h-12 text-blue-600 animate-spin mb-4" />
-              <p className="text-gray-600">Loading available seats...</p>
+              <p className="text-gray-600">{'Loading available seats...'}</p>
             </div>
           ) : error ? (
             <div className="bg-red-50 border border-red-200 rounded-lg p-4 mb-4">
@@ -133,17 +169,17 @@ export default function SeatSelectionModal({
                 onClick={loadSeats}
                 className="mt-2 text-sm text-red-600 hover:text-red-800 underline"
               >
-                Try again
+                {'Try again'}
               </button>
             </div>
           ) : seats.length === 0 ? (
             <div className="text-center py-12">
-              <p className="text-gray-600 mb-4">No seats available for this table.</p>
+              <p className="text-gray-600 mb-4">{'No seats available for this table.'}</p>
               <button
                 onClick={onSkip}
                 className="px-6 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300"
               >
-                Continue Without Seat
+                {'Continue Without Seat'}
               </button>
             </div>
           ) : (
@@ -152,15 +188,15 @@ export default function SeatSelectionModal({
               <div className="flex gap-4 mb-6 text-sm">
                 <div className="flex items-center gap-2">
                   <div className="w-4 h-4 bg-green-100 border border-green-300 rounded"></div>
-                  <span className="text-gray-600">Available</span>
+                  <span className="text-gray-600">{'Available'}</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <div className="w-4 h-4 bg-yellow-100 border border-yellow-300 rounded"></div>
-                  <span className="text-gray-600">Reserved</span>
+                  <span className="text-gray-600">{'Reserved'}</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <div className="w-4 h-4 bg-red-100 border border-red-300 rounded"></div>
-                  <span className="text-gray-600">Occupied</span>
+                  <span className="text-gray-600">{'Occupied'}</span>
                 </div>
               </div>
 
@@ -170,7 +206,7 @@ export default function SeatSelectionModal({
                   <button
                     key={seat.id}
                     onClick={() => handleSeatClick(seat)}
-                    disabled={!seat.isAvailable || locking}
+                    disabled={!seat.isAvailable || locking || !accessToken}
                     className={`
                       relative p-6 rounded-lg border-2 transition-all
                       ${getSeatColor(seat)}
@@ -198,14 +234,14 @@ export default function SeatSelectionModal({
         {/* Footer */}
         <div className="flex items-center justify-between p-6 border-t bg-gray-50">
           <p className="text-sm text-gray-600">
-            Select a seat to continue, or skip to order without seat assignment
+            {'Select a seat to continue, or skip to order without seat assignment'}
           </p>
           <button
             onClick={onSkip}
             disabled={locking}
             className="px-6 py-2 text-gray-700 hover:text-gray-900 font-medium disabled:opacity-50"
           >
-            Skip
+            {'Skip'}
           </button>
         </div>
       </div>

@@ -82,7 +82,6 @@ export class BriefingBuilder {
     return {
       date: new Date().toISOString().split('T')[0],
       businessName: request.businessId,
-      restaurantName: 'Imboni Restaurant', // Would come from business data
       generatedTime: new Date().toISOString(),
       reportingPeriod: request.selection.label,
       overallStatus,
@@ -94,17 +93,17 @@ export class BriefingBuilder {
     return {
       orders: {
         total: report.serviceSummary.totalOrders,
-        completed: report.serviceSummary.completedOrders,
-        cancelled: report.serviceSummary.cancelledOrders,
+        completed: report.serviceSummary.completedOrders ?? 0,
+        cancelled: report.serviceSummary.cancelledOrders ?? 0,
         completionRate: report.serviceSummary.completionRate,
       },
       timing: {
         avgPreparationTime: report.serviceSummary.averageServiceTimeSeconds,
         avgServiceTime: report.serviceSummary.averageServiceTimeSeconds,
-        avgPaymentTime: 120, // Would come from report if available
+        avgPaymentTime: report.serviceSummary.averagePaymentTimeSeconds ?? 0,
       },
       customerFlow: {
-        peakHour: '12:30', // Would come from timeline analysis
+        peakHour: report.serviceSummary.peakHour ?? 'N/A',
         totalCustomers: report.serviceSummary.totalOrders, // Simplified
         avgWaitTime: report.serviceSummary.averageServiceTimeSeconds,
       },
@@ -184,7 +183,6 @@ export class BriefingBuilder {
       description: highlight.description,
       category: this.mapHighlightCategory(highlight.type),
       value: highlight.value ? `${highlight.value} ${highlight.unit || ''}` : undefined,
-      improvement: 10, // Would calculate from historical data
       confidence: highlight.confidence,
       evidenceCount: highlight.evidence.length,
       replayLink: this.getReplayLink(report, highlight.timestamp),
@@ -230,8 +228,8 @@ export class BriefingBuilder {
     return {
       topImprovements: [],
       workloadBalance: {
-        balanced: true,
-        message: 'Workload evenly distributed',
+        balanced: false,
+        message: 'Insufficient staffing data to assess workload balance',
         distribution: [],
       },
       potentialOverload: [],
@@ -248,10 +246,10 @@ export class BriefingBuilder {
       queueChanges: [],
       preparationTrends: [],
       recovery: {
-        hasRecovered: true,
-        message: 'No recovery needed',
+        hasRecovered: false,
+        message: 'Insufficient data to assess recovery',
       },
-      historicalComparison: 'Similar to previous periods',
+      historicalComparison: 'Insufficient historical data',
       evidenceCount: 0,
       replayLink: report.replayLinks.fullPeriod,
     }
@@ -264,7 +262,7 @@ export class BriefingBuilder {
       preparationChanges: [],
       cancellationTrends: [],
       frequentlyModified: [],
-      historicalComparison: 'Consistent with historical patterns',
+      historicalComparison: 'Insufficient historical data',
       replayLink: report.replayLinks.fullPeriod,
     }
   }

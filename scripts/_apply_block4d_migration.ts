@@ -1,3 +1,4 @@
+import './safety/require-confirmed-db' // G2-A db-safety-guard: fail closed on non-disposable DB target
 // @ts-nocheck
 /**
  * Applies the Block 4D migration SQL directly via a raw DB connection,

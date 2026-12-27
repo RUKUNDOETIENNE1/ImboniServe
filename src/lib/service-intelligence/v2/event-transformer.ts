@@ -87,7 +87,8 @@ export class ServiceEventTransformer {
       'bottleneck_detected': 'bottleneck_detected',
     }
 
-    return mapping[replayEventType] || replayEventType
+    // Replay emits UPPER_SNAKE types; HIE analysers match lower-case substrings ('ready', 'completed', ...)
+    return mapping[replayEventType] || replayEventType.toLowerCase()
   }
 
   /**

@@ -5,6 +5,7 @@
  * Restaurant Operations → Heart Pulse → Replay → HIE → IKB → Service Intelligence → Manager
  */
 
+import '@tests/utils/empty-prisma'
 import { describe, it, expect } from 'vitest'
 import { createServiceIntelligence, createDashboardBuilder } from '../index'
 import { createIntelligenceEngineV2, createKnowledgeBase } from '@/lib/intelligence'
@@ -253,6 +254,20 @@ function simulateRestaurantOperations(): ReplayEvent[] {
       duration: 120,
       metadata: {},
       details: { amount: 45.50, method: 'card' },
+    })
+
+    // Order completed
+    events.push({
+      id: `evt_${i}_6`,
+      timestamp: new Date(orderTime + 1860000).toISOString(),
+      eventType: 'order_completed',
+      category: 'order',
+      description: `Order #${orderNumber} completed`,
+      orderId,
+      orderNumber,
+      waiterId: `staff_${(i % 3) + 1}`,
+      metadata: {},
+      details: {},
     })
   }
 

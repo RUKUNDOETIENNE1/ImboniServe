@@ -1,7 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { requirePermission } from '@/lib/middleware/permission.middleware'
 import { resolveBusinessContext } from '@/lib/api/business-context'
-import { SalesService } from '@/lib/services/sales.service'
+import { SalesService, SaleConflictError } from '@/lib/services/sales.service'
 import { updateSaleSchema } from '@/lib/validations/sales.schema'
 import { getUserEffectivePermissions, hasPermission } from '@/lib/permissions/staff'
 
@@ -27,6 +27,21 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
 
     if (req.method === 'PUT' || req.method === 'PATCH') {
       const input = updateSaleSchema.parse(req.body)
+
+      // Stage 10a / D1: recording a refund is administrator-only (OWNER or
+      // platform ADMIN — the same administrator set this route already
+      // bypasses for payment mutations) and uses the atomic guarded
+      // transition. It never flows through the generic update path, so
+      // ordinary staff cannot mark orders refunded and no blind write can
+      // bypass the concurrency guard or the audit event.
+      if (input.paymentStatus === 'REFUNDED') {
+        const isAdmin = ctx.roles.includes('OWNER') || ctx.roles.includes('ADMIN')
+        if (!isAdmin) {
+          return res.status(403).json({ error: 'Manual refunds require administrator authorization' })
+        }
+        const refunded = await SalesService.markRefundedManually(id, ctx.businessId, ctx.userId)
+        return res.status(200).json(refunded)
+      }
 
       // Phase 3R — P1-2: payment-affecting fields additionally require the
       // payment permission. orders.update alone must not mark a sale paid.
@@ -57,6 +72,9 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     return res.status(405).json({ error: 'Method not allowed' })
   } catch (error) {
     console.error('Sale API error:', error)
+    if (error instanceof SaleConflictError) {
+      return res.status(409).json({ error: error.message, code: error.code })
+    }
     return res.status(400).json({
       error: error instanceof Error ? error.message : 'Invalid request',
     })

@@ -2,6 +2,7 @@
  * Multi-location Intelligence™ - End-to-End Demonstration
  */
 
+import '@tests/utils/empty-prisma'
 import { describe, it, expect } from 'vitest'
 import { createPortfolioIntelligenceService, createDashboardBuilder, createExporter } from '../index'
 import type { PortfolioIntelligenceRequest } from '../types'

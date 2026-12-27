@@ -87,7 +87,7 @@ export interface DailyBriefing {
 export interface BriefingHeader {
   date: string
   businessName: string
-  restaurantName: string
+  restaurantName?: string
   generatedTime: string
   reportingPeriod: string
   overallStatus: 'excellent' | 'good' | 'fair' | 'needs_attention' | 'critical'
@@ -160,7 +160,7 @@ export interface OperationalHighlight {
   description: string
   category: 'preparation' | 'completion' | 'waiting' | 'payment' | 'kitchen' | 'staff'
   value?: string
-  improvement: number // percentage
+  improvement?: number // percentage
   confidence: number
   evidenceCount: number
   replayLink?: string
@@ -497,7 +497,7 @@ export interface HighlightCard {
   description: string
   category: string
   value?: string
-  improvement: string
+  improvement?: string
   confidence: number
   evidenceCount: number
   replayLink?: string

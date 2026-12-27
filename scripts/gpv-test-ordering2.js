@@ -1,3 +1,4 @@
+require('./safety/require-safe-db.js') // G2-A db-safety-guard: fail closed on non-disposable DB target
 // GPV Full Ordering Flow Test
 // 1. Generate QR access token
 // 2. Create order draft

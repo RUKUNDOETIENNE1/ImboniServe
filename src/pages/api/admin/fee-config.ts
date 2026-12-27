@@ -21,8 +21,6 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
         return res.status(200).json({
           digitalFeeEnabled: true,
           digitalFeePercent: 5.0,
-          digitalFeeMin: 100,
-          digitalFeeMax: 3500,
           cashDiscountMode: false,
           marketplaceCommStd: 7.0,
           marketplaceCommLaunch: 10.0,
@@ -45,8 +43,6 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       const {
         digitalFeeEnabled,
         digitalFeePercent,
-        digitalFeeMin,
-        digitalFeeMax,
         cashDiscountMode,
         marketplaceCommStd,
         marketplaceCommLaunch,
@@ -61,8 +57,6 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
         create: {
           digitalFeeEnabled,
           digitalFeePercent,
-          digitalFeeMin,
-          digitalFeeMax,
           cashDiscountMode,
           marketplaceCommStd,
           marketplaceCommLaunch,
@@ -74,8 +68,6 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
         update: {
           digitalFeeEnabled,
           digitalFeePercent,
-          digitalFeeMin,
-          digitalFeeMax,
           cashDiscountMode,
           marketplaceCommStd,
           marketplaceCommLaunch,

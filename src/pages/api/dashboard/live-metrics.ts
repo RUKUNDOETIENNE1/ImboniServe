@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { getServerSession } from 'next-auth/next'
 import { authOptions } from '@/pages/api/auth/[...nextauth]'
 import { prisma } from '@/lib/prisma'
+import { completedRevenueWhere } from '@/lib/revenue/completed-revenue'
 import { requiresFeature } from '@/lib/middleware/withFeatureCheck'
 
 async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
@@ -30,7 +31,7 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
       where: {
         businessId,
         createdAt: { gte: todayStart },
-        paymentStatus: 'COMPLETED'
+        ...completedRevenueWhere()
       },
       _sum: { totalAmountCents: true },
       _count: true
@@ -41,7 +42,7 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
       where: {
         businessId,
         createdAt: { gte: yesterdayStart, lt: todayStart },
-        paymentStatus: 'COMPLETED'
+        ...completedRevenueWhere()
       },
       _sum: { totalAmountCents: true }
     })

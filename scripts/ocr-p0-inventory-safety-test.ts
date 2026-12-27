@@ -1,3 +1,4 @@
+import './safety/require-safe-db' // G2-A db-safety-guard: fail closed on non-disposable DB target
 import 'dotenv/config'
 import { prisma } from '../src/lib/prisma'
 

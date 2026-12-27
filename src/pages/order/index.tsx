@@ -734,6 +734,9 @@ export default function OrderPage() {
           tableId={tableId}
           tempId={tempId}
           tableSessionId={session?.sessionId}
+          accessToken={accessToken}
+          tokenPending={tokenLoading || (!accessToken && !error)}
+          onRetryToken={obtainTokenAndMenu}
           onSeatSelected={handleSeatSelected}
           onSkip={handleSkipSeat}
           onClose={() => setShowSeatSelection(false)}

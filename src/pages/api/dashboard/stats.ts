@@ -1,5 +1,6 @@
 import { NextApiRequest, NextApiResponse } from 'next'
 import { prisma } from '@/lib/prisma'
+import { completedRevenueWhere } from '@/lib/revenue/completed-revenue'
 import { requirePermission } from '@/lib/middleware/permission.middleware'
 import { resolveBusinessContext } from '@/lib/api/business-context'
 import { requiresFeature } from '@/lib/middleware/withFeatureCheck'
@@ -31,7 +32,7 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
         where: {
           businessId,
           createdAt: { gte: today, lt: tomorrow },
-          status: 'COMPLETED'
+          ...completedRevenueWhere()
         },
         _sum: { totalAmountCents: true },
         _count: true
@@ -40,7 +41,7 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
         where: {
           businessId,
           createdAt: { gte: yesterday, lt: today },
-          status: 'COMPLETED'
+          ...completedRevenueWhere()
         },
         _sum: { totalAmountCents: true }
       }),

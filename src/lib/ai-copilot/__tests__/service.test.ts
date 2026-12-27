@@ -2,6 +2,7 @@
  * AI Copilot™ - Service Layer Tests
  */
 
+import '@tests/utils/empty-prisma'
 import { describe, it, expect, beforeEach } from 'vitest'
 import { AICopilotService } from '../service'
 import type { ConversationRequest } from '../types'

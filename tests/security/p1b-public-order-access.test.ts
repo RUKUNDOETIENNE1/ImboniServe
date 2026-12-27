@@ -20,6 +20,7 @@ const mockPrisma = {
   sale: {
     findUnique: jest.fn(),
     update: jest.fn(),
+    updateMany: jest.fn(),
     count: jest.fn(),
   },
   saleItem: {
@@ -315,8 +316,10 @@ describe('P1-B: public order token binding', () => {
     consumeToken(jti)
     mockPrisma.sale.findUnique
       .mockResolvedValueOnce(boundSale(jti))
-      .mockResolvedValueOnce({ id: 'sale-1', status: 'ACTIVE', customerConfirmedAt: null })
-    mockPrisma.sale.update.mockResolvedValue({ id: 'sale-1', status: 'CANCELLED' })
+      .mockResolvedValueOnce({ id: 'sale-1', status: 'ACTIVE', customerConfirmedAt: null, paymentStatus: 'PENDING' })
+    // Stage 10a/D2: cancel is a conditional updateMany guarded on terminal
+    // payment states — a won claim returns count:1.
+    mockPrisma.sale.updateMany.mockResolvedValue({ count: 1 })
     const res = mockRes()
     await confirmHandler({
       method: 'POST',
@@ -324,8 +327,15 @@ describe('P1-B: public order token binding', () => {
       headers: {},
     } as any, res)
     expect(statusOf(res)).toBe(200)
-    expect(mockPrisma.sale.update).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { status: 'CANCELLED' } })
+    expect(mockPrisma.sale.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: 'sale-1',
+          customerConfirmedAt: null,
+          paymentStatus: { notIn: ['COMPLETED', 'PAID', 'REFUNDED'] },
+        }),
+        data: { status: 'CANCELLED' },
+      })
     )
   })
 

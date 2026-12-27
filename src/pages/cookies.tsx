@@ -134,7 +134,7 @@ export default function CookiePolicy() {
               </p>
               <ul className="list-disc list-inside text-gray-700 space-y-2 ml-4">
                 <li><strong>Google Analytics:</strong> Website analytics and performance monitoring</li>
-                <li><strong>IremboPay:</strong> Payment processing and fraud detection</li>
+                <li><strong>InTouch:</strong> Payment processing and fraud detection</li>
                 <li><strong>Facebook:</strong> Social media integration and advertising</li>
                 <li><strong>AWS CloudFront:</strong> Content delivery and caching</li>
               </ul>
@@ -265,7 +265,7 @@ export default function CookiePolicy() {
               </p>
               <ul className="list-disc list-inside text-gray-700 space-y-2 ml-4">
                 <li><strong>Google Analytics :</strong> Analyses d’audience et performance</li>
-                <li><strong>IremboPay :</strong> Traitement des paiements et détection de fraude</li>
+                <li><strong>InTouch :</strong> Traitement des paiements et détection de fraude</li>
                 <li><strong>Facebook :</strong> Intégration sociale et publicité</li>
                 <li><strong>AWS CloudFront :</strong> Diffusion de contenu et cache</li>
               </ul>

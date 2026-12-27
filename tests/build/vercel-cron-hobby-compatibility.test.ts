@@ -48,16 +48,19 @@ describe('VERCEL-002C: vercel.json Hobby Plan Compatibility', () => {
           expect(cron.schedule).not.toContain('*/')
         })
 
-        it('schedule should match daily pattern: 0 N * * *', () => {
-          // Valid: "0 0 * * *" through "0 23 * * *"
-          const dailyPattern = /^0\s+([0-9]|1[0-9]|2[0-3])\s+\*\s+\*\s+\*$/
+        it('schedule should match daily pattern: M H * * *', () => {
+          // Once-daily = fixed minute (0-59) + fixed hour (0-23), rest '*'.
+          const dailyPattern = /^([0-9]|[1-5][0-9])\s+([0-9]|1[0-9]|2[0-3])\s+\*\s+\*\s+\*$/
           expect(cron.schedule).toMatch(dailyPattern)
         })
 
         it('schedule should run exactly once per day', () => {
           const parts = cron.schedule.split(/\s+/)
-          // minute=0, hour=0-23, day=*, month=*, dow=*
-          expect(parts[0]).toBe('0')
+          // minute and hour must each be a single fixed integer;
+          // day=*, month=*, dow=*
+          expect(parts[0]).toMatch(/^\d+$/)
+          expect(parseInt(parts[0])).toBeLessThanOrEqual(59)
+          expect(parts[1]).toMatch(/^\d+$/)
           expect(parseInt(parts[1])).toBeGreaterThanOrEqual(0)
           expect(parseInt(parts[1])).toBeLessThanOrEqual(23)
           expect(parts[2]).toBe('*')
@@ -97,10 +100,12 @@ describe('VERCEL-002C: vercel.json Hobby Plan Compatibility', () => {
       const s = c.schedule
       if (s.includes('*/')) return true
       const parts = s.split(/\s+/)
-      if (parts[0] !== '0') return true // non-zero minute = could be frequent
-      if (parts[1].includes(',') || parts[1].includes('-') || parts[1].includes('/')) {
-        return true
-      }
+      // A schedule runs once daily iff minute and hour are each a single
+      // fixed integer. Anything else (lists, ranges, wildcards) is sub-daily
+      // or non-daily.
+      if (!/^\d+$/.test(parts[0])) return true
+      if (!/^\d+$/.test(parts[1])) return true
+      if (parts.slice(2).some((p: string) => p !== '*')) return true
       return false
     })
     expect(subDaily).toEqual([])

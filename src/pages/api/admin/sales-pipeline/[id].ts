@@ -6,6 +6,7 @@ import { prisma } from '@/lib/prisma'
 import { successResponse, unauthorizedResponse, forbiddenResponse, errorResponse } from '@/lib/api/response-helpers'
 import { withErrorHandler } from '@/lib/middleware/error-handler.middleware'
 import { getBusinessDayBoundary } from '@/lib/utils/timezone'
+import { EntitlementGrantService } from '@/lib/services/entitlement-grant.service'
 
 async function handler(req: NextApiRequest, res: NextApiResponse) {
   const session = await getServerSession(req, res, authOptions)
@@ -87,12 +88,18 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     const ordersThisWeek = (business.sales as any[]).length
     const revenueThisWeek = (business.sales as any[]).reduce((sum, sale) => sum + sale.totalAmountCents, 0)
 
-    const daysLeft = business.trialEndDate 
-      ? Math.ceil((business.trialEndDate.getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24))
+    const effectiveTrialEnd = await EntitlementGrantService.getEffectiveTrialEnd({
+      businessId: id,
+      businessTrialEnd: business.trialEndDate
+    })
+
+    const daysLeft = effectiveTrialEnd
+      ? Math.ceil((effectiveTrialEnd.getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24))
       : null
 
     const enrichedBusiness = {
       ...business,
+      effectiveTrialEnd,
       daysLeft,
       analytics: {
         ordersToday,
@@ -113,8 +120,6 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method === 'PUT') {
     const {
       salesStatus,
-      trialStartDate,
-      trialEndDate,
       nextAction,
       nextActionDate,
       nextActionCompleted,
@@ -130,8 +135,6 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       where: { id },
       data: {
         salesStatus,
-        trialStartDate: trialStartDate ? new Date(trialStartDate) : undefined,
-        trialEndDate: trialEndDate ? new Date(trialEndDate) : undefined,
         nextAction,
         nextActionDate: nextActionDate ? new Date(nextActionDate) : undefined,
         nextActionCompleted,

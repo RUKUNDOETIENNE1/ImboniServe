@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+require('./safety/require-confirmed-db.js') // G2-A db-safety-guard: fail closed on non-disposable DB target
 
 /**
  * Apply Payment Health Indexes to Database

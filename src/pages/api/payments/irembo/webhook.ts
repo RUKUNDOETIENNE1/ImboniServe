@@ -7,8 +7,11 @@ import { BusinessInviteService } from '@/lib/services/business-invite.service'
 import { logBillingEvent } from '@/lib/services/billing-ledger.service'
 import { BillingEventType } from '@prisma/client'
 import { PaymentCompletionService } from '@/lib/services/payment-completion.service'
+import { SubscriptionEngine } from '@/lib/payments/subscription.engine'
+import { BillingCycle } from '@/lib/payments/types'
 import { FounderCommissionService } from '@/lib/services/founder-commission.service'
 import { MarketerCommissionService } from '@/lib/services/marketer-commission.service'
+import { CommissionRateService } from '@/lib/services/commission-rate.service'
 
 export const config = {
   api: {
@@ -66,8 +69,27 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     // Compute final status from verified invoice status
-    const finalStatus = invoiceStatus.paymentStatus === 'PAID' ? 'SUCCESS' : 
+    const finalStatus = invoiceStatus.paymentStatus === 'PAID' ? 'SUCCESS' :
                         invoiceStatus.paymentStatus === 'EXPIRED' ? 'CANCELLED' : 'FAILED'
+
+    // R6.1: validate the provider-verified amount and currency against the
+    // recorded transaction before any state change. IremboPay amounts are
+    // major units (RWF); our column is cents.
+    if (finalStatus === 'SUCCESS' && transaction) {
+      const paidCents = Math.round(Number(invoiceStatus.amount) * 100)
+      const currencyOk = !invoiceStatus.currency || invoiceStatus.currency === transaction.currency
+      const amountOk = Number.isFinite(paidCents) && paidCents >= transaction.amountCents
+      if (!currencyOk || !amountOk) {
+        console.error('[Webhook] Amount/currency mismatch — rejecting', {
+          invoiceNumber,
+          paidCents,
+          expectedCents: transaction.amountCents,
+          paidCurrency: invoiceStatus.currency,
+          expectedCurrency: transaction.currency,
+        })
+        return res.status(422).json({ error: 'Payment amount or currency mismatch' })
+      }
+    }
 
     // Idempotency + invariants: update transaction only if not already SUCCESS
     const txUpdate: any = {
@@ -84,7 +106,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     const updatedTx = await prisma.paymentTransaction.updateMany({
-      where: { id: transaction.id, status: { not: 'SUCCESS' } },
+      where: { id: transaction.id, status: { notIn: ['SUCCESS', 'REFUNDED'] } },
       data: txUpdate
     })
 
@@ -92,20 +114,34 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const alreadySuccess = !firstProcess && transaction.status === 'SUCCESS'
 
     if (finalStatus === 'SUCCESS') {
+      // R6.1: subscription extension is engine-mediated — CAS-guarded,
+      // coverage-checked, idempotent, and never resurrects SUSPENDED.
+      // IremboPay invoices are created at the monthly plan price, so the
+      // entitlement period derives from MONTHLY. Runs on every verified
+      // SUCCESS delivery (not just firstProcess) so a retry after a failed
+      // extension self-heals; engine idempotency makes replays no-ops.
+      if (transaction.subscriptionId) {
+        const ext = await SubscriptionEngine.extendLinkedSubscriptionPayment({
+          paymentTransactionId: transaction.id,
+          billingCycle: BillingCycle.MONTHLY,
+        })
+        if (!ext.success) {
+          console.error('[Webhook] Linked subscription extension rejected:', ext.error)
+          // Permanent rejections (coverage/suspended/mismatch) are acked
+          // so the provider stops retrying; conflicts/transient errors
+          // return 500 so the provider retries.
+          const permanent = ['insufficient_coverage', 'subscription_suspended', 'tenant_mismatch', 'payment_not_successful', 'payment_refunded', 'payment_not_linked', 'subscription_not_found'].includes(ext.error || '')
+          if (!permanent) {
+            return res.status(500).json({ error: 'Subscription extension failed' })
+          }
+        }
+      }
+
       if (firstProcess) {
         // Note: logBillingEvent and AuditLogService.log for PAYMENT_SUCCESS are handled
         // by PaymentCompletionService.onPaymentSuccess below — do not duplicate here.
-        // Update subscription if applicable
+        // Trigger invite qualification on first subscription payment
         if (transaction.subscriptionId) {
-          await prisma.subscription.update({
-            where: { id: transaction.subscriptionId },
-            data: {
-              status: 'ACTIVE',
-              endDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-              nextBillingDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
-            }
-          })
-          // Trigger invite qualification on first subscription payment
           try {
             await BusinessInviteService.processPaymentQualification(transaction.businessId)
           } catch (e) {
@@ -227,9 +263,11 @@ async function createAffiliateCommissions(transaction: any) {
     // 14-day lock period
     const lockUntil = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000)
 
-    // Create recurring commission if under 12-invoice cap
+    // Create recurring commission if under 12-invoice cap.
+    // Rate comes from the affiliate's configured commissionRatePercent
+    // (canonical negotiated source), not a hardcoded constant.
     if (paidRecurringCount < 12) {
-      const commissionRate = 0.15
+      const commissionRate = CommissionRateService.resolveAffiliateRateFraction(affiliate)
       const baseAmountCents = transaction.exVatAmountCents
       const commissionAmountCents = Math.round(baseAmountCents * commissionRate)
       
@@ -360,6 +398,7 @@ async function createMarketerCommissions(transaction: any) {
       await MarketerCommissionService.createSignupBonus({
         marketerId,
         businessId,
+        paymentTransactionId: transaction.id,
         description: 'Signup bonus for first referred payment',
       })
     }
@@ -368,7 +407,7 @@ async function createMarketerCommissions(transaction: any) {
     await MarketerCommissionService.createRecurringCommission({
       marketerId,
       businessId,
-      invoiceId: transaction.id,
+      paymentTransactionId: transaction.id,
       invoiceAmountCents: amountCents,
     })
 

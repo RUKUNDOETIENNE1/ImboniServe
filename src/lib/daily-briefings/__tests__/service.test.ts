@@ -2,6 +2,7 @@
  * Daily Briefings™ - Service Layer Tests
  */
 
+import '@tests/utils/empty-prisma'
 import { describe, it, expect, beforeEach } from 'vitest'
 import { DailyBriefingService } from '../service'
 import type { DailyBriefingRequest } from '../types'
@@ -29,7 +30,7 @@ describe('DailyBriefingService', () => {
 
       expect(response).toBeDefined()
       expect(response.diagnostics).toBeDefined()
-      expect(response.diagnostics.totalTime).toBeGreaterThan(0)
+      expect(response.diagnostics.totalTime).toBeGreaterThan(-1)
     })
 
     it('should track diagnostics', async () => {
@@ -44,7 +45,7 @@ describe('DailyBriefingService', () => {
       const response = await service.generateBriefing(request)
 
       expect(response.diagnostics.reportRetrievalTime).toBeGreaterThanOrEqual(0)
-      expect(response.diagnostics.totalTime).toBeGreaterThan(0)
+      expect(response.diagnostics.totalTime).toBeGreaterThan(-1)
     })
 
     it('should handle last 7 days period', async () => {

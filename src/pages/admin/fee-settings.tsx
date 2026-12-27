@@ -23,8 +23,6 @@ export const getServerSideProps: GetServerSideProps = async (ctx) => {
 
 interface FeeConfigState {
   digitalFeePercent: number;
-  digitalFeeMin: number;
-  digitalFeeMax: number;
   digitalFeeEnabled: boolean;
   marketplaceCommissionStandard: number;
   marketplaceCommissionLaunch: number;
@@ -41,8 +39,6 @@ export default function FeeSettings() {
 
   const [config, setConfig] = useState<FeeConfigState>({
     digitalFeePercent: FEE_CONFIG.digitalPayment.percent,
-    digitalFeeMin: FEE_CONFIG.digitalPayment.minFee,
-    digitalFeeMax: FEE_CONFIG.digitalPayment.maxFee,
     digitalFeeEnabled: FEE_CONFIG.digitalPayment.enabled,
     marketplaceCommissionStandard: FEE_CONFIG.marketplace.defaultPercent,
     marketplaceCommissionLaunch: FEE_CONFIG.marketplace.tiers[0].percent,
@@ -76,8 +72,6 @@ export default function FeeSettings() {
         const data = await response.json();
         setConfig({
           digitalFeePercent: data.digitalFeePercent,
-          digitalFeeMin: data.digitalFeeMin,
-          digitalFeeMax: data.digitalFeeMax,
           digitalFeeEnabled: data.digitalFeeEnabled,
           marketplaceCommissionStandard: data.marketplaceCommStd,
           marketplaceCommissionLaunch: data.marketplaceCommLaunch,
@@ -118,8 +112,6 @@ export default function FeeSettings() {
         body: JSON.stringify({
           digitalFeeEnabled: config.digitalFeeEnabled,
           digitalFeePercent: config.digitalFeePercent,
-          digitalFeeMin: config.digitalFeeMin,
-          digitalFeeMax: config.digitalFeeMax,
           cashDiscountMode: config.cashDiscountMode,
           marketplaceCommStd: config.marketplaceCommissionStandard,
           marketplaceCommLaunch: config.marketplaceCommissionLaunch,
@@ -211,32 +203,9 @@ export default function FeeSettings() {
                 />
               </div>
 
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Minimum Fee (RWF)
-                </label>
-                <input
-                  type="number"
-                  step="50"
-                  min="0"
-                  value={config.digitalFeeMin}
-                  onChange={(e) => setConfig({ ...config, digitalFeeMin: parseInt(e.target.value) })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-dark"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Maximum Fee (RWF)
-                </label>
-                <input
-                  type="number"
-                  step="100"
-                  min="0"
-                  value={config.digitalFeeMax}
-                  onChange={(e) => setConfig({ ...config, digitalFeeMax: parseInt(e.target.value) })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-dark"
-                />
+              <div className="self-end text-sm text-gray-500">
+                PD-01: flat {FEE_CONFIG.digitalPayment.percent}% — no minimum or
+                maximum fee applies.
               </div>
             </div>
 

@@ -1,3 +1,4 @@
+require('./safety/require-safe-db.js') // G2-A db-safety-guard: fail closed on non-disposable DB target
 // GPV-D010: End-to-end fix verification
 // Creates a new order, confirms payment, and verifies ALL financial layers
 const http = require('http');

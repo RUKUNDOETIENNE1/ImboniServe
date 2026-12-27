@@ -1,3 +1,19 @@
+-- ── db-safety-guard (G2-A) ─────────────────────────────────────────────────
+-- Refuses to run unless the connected database is a recognised disposable/test
+-- database. To run deliberately against another database, confirm the exact
+-- name via a custom GUC, e.g.:
+--   PGOPTIONS="-c app.confirm_db_name=<db_name>" psql -f <this file>
+-- (psql: \set won't work here; the GUC is read inside the DO block.)
+-- ───────────────────────────────────────────────────────────────────────────
+DO $dbguard$
+BEGIN
+  IF current_setting('app.confirm_db_name', true) IS DISTINCT FROM current_database()
+     AND current_database() !~* 'rehearsal|_test$|^test_|_test_|_dev$|^dev_|_dev_|_e2e$|^e2e_|_e2e_|scratch|disposable|sandbox' THEN
+    RAISE EXCEPTION '[db-guard] refusing to run against database "%" — not a recognised disposable/test database. Re-run with PGOPTIONS="-c app.confirm_db_name=%" to proceed deliberately.', current_database(), current_database();
+  END IF;
+END
+$dbguard$;
+
 -- ============================================================
 -- QR ORDERING ENHANCEMENTS MIGRATION
 -- ============================================================

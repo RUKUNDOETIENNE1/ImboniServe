@@ -271,25 +271,29 @@ export function findEventIndexAtTime(
   targetTime: string
 ): number {
   if (events.length === 0) return -1
-  
+
   const target = new Date(targetTime).getTime()
-  
-  let closestIndex = 0
-  let closestDiff = Math.abs(new Date(events[0].timestamp).getTime() - target)
-  
-  for (let i = 1; i < events.length; i++) {
-    const diff = Math.abs(new Date(events[i].timestamp).getTime() - target)
-    if (diff < closestDiff) {
-      closestDiff = diff
-      closestIndex = i
-    }
-    // Events are sorted chronologically, so if we start getting further away, stop
-    if (new Date(events[i].timestamp).getTime() > target && diff > closestDiff) {
-      break
+
+  // Events are sorted chronologically — binary search for the insertion point,
+  // then return the closer of the two neighbors. O(log n) date parses instead
+  // of O(n).
+  let lo = 0
+  let hi = events.length - 1
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1
+    if (new Date(events[mid].timestamp).getTime() < target) {
+      lo = mid + 1
+    } else {
+      hi = mid
     }
   }
-  
-  return closestIndex
+
+  // `lo` is the first index whose timestamp is >= target (or events.length-1
+  // if all timestamps are <= target).
+  if (lo === 0) return 0
+  const afterDiff = new Date(events[lo].timestamp).getTime() - target
+  const beforeDiff = target - new Date(events[lo - 1].timestamp).getTime()
+  return beforeDiff <= afterDiff ? lo - 1 : lo
 }
 
 /**

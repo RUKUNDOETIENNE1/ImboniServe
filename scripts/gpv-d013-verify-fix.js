@@ -1,3 +1,4 @@
+require('./safety/require-safe-db.js') // G2-A db-safety-guard: fail closed on non-disposable DB target
 // GPV-D013 End-to-End Verification: BigInt Serialization in Supplier API
 // Tests that the supplier orders API endpoints no longer return 500 errors
 // due to BigInt serialization failures.

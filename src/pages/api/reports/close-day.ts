@@ -4,6 +4,7 @@ import { requirePermission } from '@/lib/middleware/permission.middleware'
 import { prisma } from '@/lib/prisma'
 import { BillingEventType } from '@prisma/client'
 import { getBusinessDayBoundary } from '@/lib/utils/timezone'
+import { completedRevenueWhere } from '@/lib/revenue/completed-revenue'
 
 async function handler(req: NextApiRequest, res: NextApiResponse) {
   const ctx = await resolveBusinessContext(req, res)
@@ -24,12 +25,13 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       // Timezone-aware day boundary (EGR-016: geography is configuration)
       const { start: dayStart, end: dayEnd } = getBusinessDayBoundary(targetDate, business?.timezone)
 
-      // Fetch all completed sales for the day
+      // Fetch all completed sales for the day (canonical predicate:
+      // COMPLETED via PaymentCompletionService + PAID via tap-and-leave)
       const sales = await prisma.sale.findMany({
         where: {
           businessId,
           createdAt: { gte: dayStart, lte: dayEnd },
-          paymentStatus: 'COMPLETED',
+          ...completedRevenueWhere(),
         },
         select: {
           id: true,
@@ -293,7 +295,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
           where: {
             businessId,
             createdAt: { gte: dayStart, lte: dayEnd },
-            paymentStatus: 'COMPLETED',
+            ...completedRevenueWhere(),
           },
           select: { totalAmountCents: true },
         })

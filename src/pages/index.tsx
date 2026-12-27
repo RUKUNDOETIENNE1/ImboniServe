@@ -60,8 +60,8 @@ const features = [
   },
   {
     icon: <Package className="w-6 h-6" />,
-    title: 'Inventory & Procurement',
-    desc: 'Track stock levels, set reorder points, and manage purchase orders with full audit trails.',
+    title: 'Inventory',
+    desc: 'Track stock levels and reorder points with full audit trails.',
     color: 'bg-orange-50 text-imboni-orange',
   },
   {
@@ -332,8 +332,8 @@ export default function HomePage() {
     },
     {
       icon: <Package className="w-5 h-5" />,
-      title: t('homepage.advanced.inventory_alerts', 'Inventory Alerts & Auto-Reorder'),
-      desc: t('homepage.advanced.inventory_alerts_desc', 'Automatic stock alerts and AI-powered draft purchase orders for your suppliers.'),
+      title: t('homepage.advanced.inventory_alerts', 'Inventory Alerts'),
+      desc: t('homepage.advanced.inventory_alerts_desc', 'Automatic stock alerts so your kitchen never runs out mid-service.'),
     },
     {
       icon: <Receipt className="w-5 h-5" />,
@@ -619,21 +619,7 @@ export default function HomePage() {
                 </div>
               </div>
             </div>
-            <div className="bg-gradient-to-br from-imboni-blue/5 to-imboni-orange/5 rounded-2xl p-8 border border-slate-100">
-              <div className="flex items-start gap-4">
-                <div className="w-12 h-12 rounded-xl bg-imboni-orange/10 text-imboni-orange flex items-center justify-center flex-shrink-0">
-                  <Package className="w-6 h-6" />
-                </div>
-                <div>
-                  <h3 className="text-lg font-bold text-gray-900 mb-2" suppressHydrationWarning>
-                    {t('homepage.why_ai.auto_reorder_title', 'Auto-Reorder AI')}
-                  </h3>
-                  <p className="text-gray-600 leading-relaxed" suppressHydrationWarning>
-                    {t('homepage.why_ai.auto_reorder_desc', 'AI analyzes demand patterns, lead times, and safety stock to suggest reorders with confidence scores. One click to approve. Reduce stockouts.')}
-                  </p>
-                </div>
-              </div>
-            </div>
+
             <div className="bg-gradient-to-br from-imboni-blue/5 to-imboni-orange/5 rounded-2xl p-8 border border-slate-100">
               <div className="flex items-start gap-4">
                 <div className="w-12 h-12 rounded-xl bg-imboni-green/10 text-imboni-green flex items-center justify-center flex-shrink-0">
@@ -704,7 +690,7 @@ export default function HomePage() {
       </section>
 
       {/* ── HOW IT WORKS ── */}
-      <section className="py-20 px-4 bg-gradient-to-br from-imboni-blue to-blue-700 text-white">
+      <section id="how-it-works" className="py-20 px-4 bg-gradient-to-br from-imboni-blue to-blue-700 text-white">
         <div className="max-w-6xl mx-auto">
           <div className="text-center mb-14">
             <div className="inline-block bg-white/10 border border-white/20 text-white/90 text-sm font-semibold px-4 py-1.5 rounded-full mb-4" suppressHydrationWarning>
@@ -849,7 +835,7 @@ export default function HomePage() {
               {t('homepage.features.title', 'Everything you need to run a tight operation')}
             </h2>
             <p className="text-gray-600 max-w-2xl mx-auto text-lg mb-2" suppressHydrationWarning>
-              {t('homepage.features.subtitle', 'From orders to procurement, analytics to multi-branch — Imboni Serve covers every part of your hospitality business.')}
+              {t('homepage.features.subtitle', 'From orders to analytics to multi-branch — Imboni Serve covers every part of your hospitality business.')}
             </p>
             <p className="text-sm text-imboni-blue/80 font-medium tracking-wide" suppressHydrationWarning>
               {t('homepage.features.tagline', 'Unified. Intelligent. Reliable.')}
@@ -867,8 +853,8 @@ export default function HomePage() {
               <div className="w-12 h-12 rounded-xl flex items-center justify-center mb-4 bg-orange-50 text-imboni-orange">
                 <Package className="w-6 h-6" />
               </div>
-              <h3 className="font-semibold text-gray-900 mb-2" suppressHydrationWarning>{t('homepage.features.inventory', 'Inventory & Procurement')}</h3>
-              <p className="text-sm text-gray-500 leading-relaxed" suppressHydrationWarning>{t('homepage.features.inventory_desc', 'Track stock levels, set reorder points, and manage purchase orders with full audit trails.')}</p>
+              <h3 className="font-semibold text-gray-900 mb-2" suppressHydrationWarning>{t('homepage.features.inventory', 'Inventory')}</h3>
+              <p className="text-sm text-gray-500 leading-relaxed" suppressHydrationWarning>{t('homepage.features.inventory_desc', 'Track stock levels and reorder points with full audit trails.')}</p>
             </div>
             <div className="bg-white rounded-2xl p-6 shadow-sm border border-slate-100 hover:shadow-md transition">
               <div className="w-12 h-12 rounded-xl flex items-center justify-center mb-4 bg-green-50 text-imboni-green">
@@ -974,7 +960,7 @@ export default function HomePage() {
                     </li>
                     <li className="flex items-start gap-2">
                       <Check className="w-4 h-4 text-green-500 flex-shrink-0 mt-0.5" />
-                      <span suppressHydrationWarning>{t('homepage.pricing_preview.feature_2', 'Inventory and procurement management')}</span>
+                      <span suppressHydrationWarning>{t('homepage.pricing_preview.feature_2', 'Inventory management')}</span>
                     </li>
                     <li className="flex items-start gap-2">
                       <Check className="w-4 h-4 text-green-500 flex-shrink-0 mt-0.5" />
@@ -1301,7 +1287,7 @@ export default function HomePage() {
           <h2 className="text-2xl font-bold text-imboni-blue mb-2" suppressHydrationWarning>{t('homepage.payments.title', '🇷🇼 Rwanda-Ready Payments')}</h2>
           <p className="text-gray-600 mb-6" suppressHydrationWarning>{t('homepage.payments.subtitle', 'Accept all major payment methods your customers use every day.')}</p>
           <div className="flex flex-wrap justify-center gap-4">
-            {['MTN MoMo', 'Airtel Money', 'Cash', 'IremboPay'].map((m) => (
+            {['MTN MoMo', 'Airtel Money', 'Cash'].map((m) => (
               <span
                 key={m}
                 className="bg-white border border-slate-200 text-gray-700 text-sm font-medium px-5 py-2.5 rounded-full shadow-sm"

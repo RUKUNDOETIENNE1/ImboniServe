@@ -24,6 +24,9 @@ export type SecurityEventType =
   | 'PERMISSION_DENIED'
   | 'BRUTE_FORCE_DETECTED'
   | 'OTP_RESEND_REQUESTED'
+  | 'ENTITLEMENT_GRANT_CREATED'
+  | 'ENTITLEMENT_GRANT_REVOKED'
+  | 'ENTITLEMENT_GRANT_DENIED'
 
 export const SecurityEventService = {
   async log(opts: {

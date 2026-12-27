@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { getServerSession } from 'next-auth/next'
 import { authOptions } from '@/pages/api/auth/[...nextauth]'
 import { prisma } from '@/lib/prisma'
+import { completedRevenueWhere } from '@/lib/revenue/completed-revenue'
 import { requirePermission } from '@/lib/middleware/permission.middleware'
 import { requiresFeature } from '@/lib/middleware/withFeatureCheck'
 
@@ -30,7 +31,7 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
     const orders = await prisma.sale.findMany({
       where: {
         businessId,
-        paymentStatus: 'PAID',
+        ...completedRevenueWhere(),
         createdAt: {
           gte: startDate
         }

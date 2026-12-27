@@ -2,10 +2,10 @@ import { prisma } from '@/lib/prisma'
 import { logger } from '@/lib/logger'
 import { PartnershipEventService } from './partnership-event.service'
 import { FounderCommissionStatus } from '@prisma/client'
+import { CommissionRateService } from './commission-rate.service'
 
 const log = logger.child({ service: 'founder-commission' })
 
-const DEFAULT_COMMISSION_RATE = 15.0
 const MAX_RECURRING_MONTHS = 12
 const LOCK_PERIOD_DAYS = 7
 
@@ -17,7 +17,7 @@ export class FounderCommissionService {
     amountCents: number
     currency?: string
   }) {
-    const { businessId, invoiceId, amountCents, currency } = params
+    const { businessId, invoiceId, paymentTransactionId, amountCents, currency } = params
 
     // If currency is not provided, fetch it from the business
     let resolvedCurrency = currency
@@ -54,14 +54,11 @@ export class FounderCommissionService {
       return null
     }
 
-    // Determine commission rate from agreement or default
-    const agreement = await prisma.partnerAgreement.findUnique({
-      where: { partnerId: partner.id },
-    })
-
-    const commissionRate = agreement?.terms
-      ? (agreement.terms as any)?.commissionRatePercent ?? DEFAULT_COMMISSION_RATE
-      : DEFAULT_COMMISSION_RATE
+    // Resolve the negotiated rate from the canonical agreement chain:
+    // PartnershipAgreement (canonical) → legacy PartnerAgreement →
+    // documented program default (CommissionRateService).
+    const resolvedTerms = await CommissionRateService.resolveFounderTerms(partner)
+    const commissionRate = resolvedTerms.ratePercent
 
     // Count existing recurring commissions for this business
     const existingCount = await prisma.founderCommission.count({
@@ -93,6 +90,7 @@ export class FounderCommissionService {
         businessId,
         codeId: founderCode.id,
         invoiceId: invoiceId ?? null,
+        paymentTransactionId: paymentTransactionId ?? null,
         type: 'RECURRING_REVENUE',
         amountCents: commissionAmountCents,
         currency: resolvedCurrency,
@@ -119,10 +117,7 @@ export class FounderCommissionService {
 
     // Create signup bonus on first payment
     if (isFirstPayment) {
-      const bonusAmountCents = 0 // Signup bonus is configurable per agreement; default 0 unless agreement specifies
-      const agreementBonus = agreement?.terms
-        ? (agreement.terms as any)?.signupBonusCents ?? 0
-        : 0
+      const agreementBonus = resolvedTerms.signupBonusCents
 
       if (agreementBonus > 0) {
         const bonus = await prisma.founderCommission.create({
@@ -131,6 +126,7 @@ export class FounderCommissionService {
             businessId,
             codeId: founderCode.id,
             invoiceId: invoiceId ?? null,
+            paymentTransactionId: paymentTransactionId ?? null,
             type: 'SIGNUP_BONUS',
             amountCents: agreementBonus,
             currency: resolvedCurrency,
@@ -225,7 +221,7 @@ export class FounderCommissionService {
   }
 
   static async getCommissionStats(partnerId: string) {
-    const [total, pending, validated, paid] = await Promise.all([
+    const [total, pending, validated, paid, reversed, reversedOutstanding] = await Promise.all([
       prisma.founderCommission.aggregate({
         where: { partnerId, status: { not: 'VOID' } },
         _sum: { amountCents: true },
@@ -246,13 +242,30 @@ export class FounderCommissionService {
         _sum: { amountCents: true },
         _count: true,
       }),
+      // G2-D.3: clawback totals (all reversals + the still-unoffset portion)
+      prisma.commissionReversal.aggregate({
+        where: { sourceType: 'FOUNDER', beneficiaryId: partnerId },
+        _sum: { amountCents: true },
+        _count: true,
+      }),
+      prisma.commissionReversal.aggregate({
+        where: { sourceType: 'FOUNDER', beneficiaryId: partnerId, offsetByPayoutId: null },
+        _sum: { amountCents: true },
+      }),
     ])
+
+    const reversedCents = reversed._sum.amountCents || 0
+    const outstandingReversalCents = reversedOutstanding._sum.amountCents || 0
+    const outstandingCents =
+      (pending._sum.amountCents || 0) + (validated._sum.amountCents || 0) - outstandingReversalCents
 
     return {
       total: { amountCents: total._sum.amountCents || 0, count: total._count },
       pending: { amountCents: pending._sum.amountCents || 0, count: pending._count },
       validated: { amountCents: validated._sum.amountCents || 0, count: validated._count },
       paid: { amountCents: paid._sum.amountCents || 0, count: paid._count },
+      reversed: { amountCents: reversedCents, count: reversed._count },
+      net: { totalCents: (total._sum.amountCents || 0) - reversedCents, outstandingCents },
     }
   }
 
@@ -265,14 +278,24 @@ export class FounderCommissionService {
   }) {
     const MIN_PAYOUT_CENTS = 1_000_000 // 10,000 RWF
 
-    const validatedCommissions = await prisma.founderCommission.aggregate({
-      where: { partnerId: params.partnerId, status: 'VALIDATED' },
-      _sum: { amountCents: true },
-    })
+    const [validatedCommissions, outstandingReversals] = await Promise.all([
+      prisma.founderCommission.aggregate({
+        where: { partnerId: params.partnerId, status: 'VALIDATED' },
+        _sum: { amountCents: true },
+      }),
+      // G2-D.3: commission clawbacks not yet netted against a payout reduce
+      // this payout — negative-forward recovery of refunded commissions.
+      prisma.commissionReversal.aggregate({
+        where: { sourceType: 'FOUNDER', beneficiaryId: params.partnerId, offsetByPayoutId: null },
+        _sum: { amountCents: true },
+      }),
+    ])
 
     const totalValidated = validatedCommissions._sum.amountCents || 0
-    if (totalValidated < MIN_PAYOUT_CENTS) {
-      throw new Error(`Minimum payout is 10,000 RWF. You have ${totalValidated / 100} RWF available.`)
+    const reversalDebt = outstandingReversals._sum.amountCents || 0
+    const netPayable = totalValidated - reversalDebt
+    if (netPayable < MIN_PAYOUT_CENTS) {
+      throw new Error(`Minimum payout is 10,000 RWF. You have ${netPayable / 100} RWF available.`)
     }
 
     // Fetch currency from the first validated commission
@@ -285,7 +308,7 @@ export class FounderCommissionService {
     const payout = await prisma.founderPartnerPayout.create({
       data: {
         partnerId: params.partnerId,
-        amountCents: totalValidated,
+        amountCents: netPayable,
         currency: payoutCurrency,
         method: params.method,
         status: 'PENDING',
@@ -295,11 +318,20 @@ export class FounderCommissionService {
       },
     })
 
+    // G2-D.3: settle the outstanding reversals against this payout so each
+    // clawback nets exactly once (cleared again if the payout is rejected).
+    if (reversalDebt > 0) {
+      await prisma.commissionReversal.updateMany({
+        where: { sourceType: 'FOUNDER', beneficiaryId: params.partnerId, offsetByPayoutId: null },
+        data: { offsetByPayoutId: payout.id, offsetAt: new Date() },
+      })
+    }
+
     await PartnershipEventService.emit({
       type: 'PAYOUT_REQUESTED',
       entityType: 'payout',
       entityId: payout.id,
-      payload: { partnerId: params.partnerId, amountCents: totalValidated },
+      payload: { partnerId: params.partnerId, amountCents: netPayable, reversalOffsetCents: reversalDebt },
     })
 
     log.info('Payout requested', { payoutId: payout.id, partnerId: params.partnerId })

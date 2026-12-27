@@ -110,6 +110,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
     { name: 'Reservations', href: '/dashboard/reservations', icon: Calendar, i18nKey: 'dashboard.nav.reservations', v1Visible: true, v1Section: 'OPERATIONS', v1Order: 5, rolesAllowed: ['OWNER', 'ADMIN', 'MANAGER', 'FRONT_DESK', 'SUPERVISOR'] },
     { name: 'Waiter', href: '/dashboard/waiter', icon: UtensilsCrossed, i18nKey: 'dashboard.nav.waiter', v1Visible: true, v1Section: 'OPERATIONS', v1Order: 6, rolesAllowed: ['OWNER', 'ADMIN', 'MANAGER', 'WAITER', 'SUPERVISOR', 'FRONT_DESK'] },
     { name: 'Service Replay', href: '/dashboard/operations/service-replay', icon: RotateCcw, i18nKey: 'dashboard.nav.serviceReplay', v1Visible: true, v1Section: 'OPERATIONS', v1Order: 7, rolesAllowed: ['OWNER', 'ADMIN', 'MANAGER', 'SUPERVISOR'] },
+    { name: 'Daily Briefing', href: '/dashboard/daily-briefing', icon: Sparkles, i18nKey: 'dashboard.nav.dailyBriefing', v1Visible: true, v1Section: 'OPERATIONS', v1Order: 7.5, rolesAllowed: ['OWNER', 'ADMIN', 'MANAGER', 'SUPERVISOR'] },
     { name: 'Guardian', href: '/dashboard/operations/guardian', icon: ShieldCheck, i18nKey: 'dashboard.nav.guardian', v1Visible: true, v1Section: 'OPERATIONS', v1Order: 8, rolesAllowed: ['OWNER', 'ADMIN', 'MANAGER', 'SUPERVISOR'], featureFlag: 'guardian_v1' },
 
     // === MENU & INVENTORY (5 items) ===
@@ -117,7 +118,6 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
     { name: 'AI Menu Builder', href: '/dashboard/menu-builder', icon: Sparkles, i18nKey: 'dashboard.nav.menuBuilder', v1Visible: true, v1Section: 'MENU_INVENTORY', v1Order: 2 },
     { name: 'Inventory', href: '/dashboard/inventory', icon: Package, i18nKey: 'dashboard.nav.inventory', v1Visible: true, v1Section: 'MENU_INVENTORY', v1Order: 3 },
     { name: 'Inventory Alerts', href: '/dashboard/inventory-alerts', icon: Bell, i18nKey: 'dashboard.nav.inventoryAlerts', v1Visible: true, v1Section: 'MENU_INVENTORY', v1Order: 4 },
-    { name: 'Auto-Reorder', href: '/dashboard/auto-reorder', icon: Package, i18nKey: 'dashboard.nav.autoReorder', v1Visible: true, v1Section: 'MENU_INVENTORY', v1Order: 5, rolesAllowed: ['OWNER', 'ADMIN', 'MANAGER'] },
     { name: 'OCR Documents', href: '/dashboard/die', icon: FileText, i18nKey: 'dashboard.nav.ocrDocuments', v1Visible: true, v1Section: 'MENU_INVENTORY', v1Order: 6 },
 
     // === QR & DIGITAL (2 items) ===
@@ -178,6 +178,8 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
     // Sales, KDS, Staff Performance, A/B Testing, Campaigns, Currency Settings,
     // My Referrals, Referrals, Invite & Earn, Smart Dining Slips, Site Builder,
     // Templates, Notifications, etc.
+    // G1 scope: Auto-Reorder (supplier procurement) and Site Builder are PARKED
+    // for future activation — routes preserved, not launch-visible.
   ]
 
   // V1 Navigation Filter - returns only items that should be visible

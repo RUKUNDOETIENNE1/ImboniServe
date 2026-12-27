@@ -11,6 +11,16 @@ export interface BillingEventInput {
   metadata?: Record<string, any>
   occurredAt?: Date
   /**
+   * G2-D.3: ledger amount override for events that represent a portion of
+   * the transaction (e.g. a partial refund). Defaults to tx.amountCents.
+   */
+  amountCents?: number
+  /**
+   * G2-D.3: caller-scoped idempotency key (e.g. `refund:<refundId>`).
+   * Defaults to the event-level second-resolution key.
+   */
+  idempotencyKey?: string
+  /**
    * GPV-D010: When true, skip creating a FinancialLedgerEntry mirror.
    * Use this when the caller has already created the ledger entry atomically
    * (e.g., PaymentCompletionService creates it inside a $transaction).
@@ -61,14 +71,14 @@ export async function logBillingEvent(input: BillingEventInput): Promise<void> {
         const domain: LedgerDomain = tx.marketplaceOrderId ? LedgerDomain.MARKETPLACE : (tx.subscriptionId ? LedgerDomain.SUBSCRIPTION : LedgerDomain.SALES)
         const occurred = input.occurredAt || new Date()
         const sec = Math.floor(occurred.getTime() / 1000)
-        const idempotencyKey = `${tx.id}:${input.eventType}:${sec}`
+        const idempotencyKey = input.idempotencyKey ?? `${tx.id}:${input.eventType}:${sec}`
         try {
           await prisma.financialLedgerEntry.create({
             data: {
               businessId: tx.businessId,
               domain,
               eventType: input.eventType,
-              amountCents: tx.amountCents,
+              amountCents: input.amountCents ?? tx.amountCents,
               currency: tx.currency,
               vatAmountCents: tx.vatAmountCents,
               exVatAmountCents: tx.exVatAmountCents,

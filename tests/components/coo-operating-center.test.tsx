@@ -280,7 +280,7 @@ describe('COO Operating Center Components', () => {
 
     it('shows empty state', () => {
       render(<RestaurantOperations data={null} />)
-      expect(screen.getByText(/Restaurant operations data unavailable/)).toBeInTheDocument()
+      expect(screen.getByText(/Hospitality business operations data unavailable/)).toBeInTheDocument()
     })
 
     it('calls onNavigate for drill-down', () => {

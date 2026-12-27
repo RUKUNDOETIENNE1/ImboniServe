@@ -11,6 +11,7 @@
  * - Mix of smooth operations and challenges
  */
 
+import '@tests/utils/empty-prisma'
 import { describe, it, expect } from 'vitest'
 import { createServiceIntelligence, createDashboardBuilder, createExporter } from '../index'
 import type { ReplayEvent } from '@/lib/service-replay/types'
@@ -554,6 +555,21 @@ function generateRealisticLunchService(): ReplayEvent[] {
       duration: 120,
       metadata: {},
       details: { amount: order.items * 15.50, method: 'card' },
+    })
+
+    // Order completed
+    events.push({
+      id: `evt_${order.id}_6`,
+      timestamp: new Date(orderTime + 120000 + (order.prepTime * 1000) + 180000 + 960000).toISOString(),
+      eventType: 'order_completed',
+      category: 'order',
+      description: `Order #${orderNumber} completed`,
+      orderId,
+      orderNumber,
+      waiterId: waiter.id,
+      waiterName: waiter.name,
+      metadata: {},
+      details: {},
     })
   })
 

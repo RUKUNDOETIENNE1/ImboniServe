@@ -7,6 +7,7 @@ import { requirePermission } from '@/lib/middleware/permission.middleware'
 import { resolveBusinessContext } from '@/lib/api/business-context'
 import { successResponse, errorResponse } from '@/lib/api/response-helpers'
 import { ensurePaymentLedgerEvent } from '@/lib/services/payment-ledger-events.service'
+import { casTransactionStatus } from '@/lib/services/payment-status-cas.service'
 import { PaymentCompletionService } from '@/lib/services/payment-completion.service'
 
 /**
@@ -42,14 +43,18 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       return res.status(403).json(errorResponse('Access denied'))
     }
 
-    // If already completed or failed, return current status
-    if (payment.status === 'SUCCESS' || payment.status === 'FAILED') {
+    // If already completed, failed or refunded, return current status.
+    // R7.1: REFUNDED is terminal — a stale provider SUCCESS must not
+    // resurrect the transaction.
+    if (payment.status === 'SUCCESS' || payment.status === 'FAILED' || payment.status === 'REFUNDED') {
       return res.status(200).json(
         successResponse({
           paymentId: payment.id,
-          status: payment.status === 'SUCCESS' ? 'paid' : 'failed',
+          // Stage 10b / R10-18: REFUNDED is reported accurately — it is
+          // neither "paid" nor "failed".
+          status: payment.status === 'SUCCESS' ? 'paid' : payment.status === 'REFUNDED' ? 'refunded' : 'failed',
           amount: payment.amountCents / 100,
-          message: payment.status === 'SUCCESS' ? 'Payment completed' : 'Payment failed',
+          message: payment.status === 'SUCCESS' ? 'Payment completed' : payment.status === 'REFUNDED' ? 'Payment refunded' : 'Payment failed',
         })
       )
     }
@@ -74,19 +79,25 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       ? 'PENDING'
       : 'FAILED'
 
-    // Update payment if status changed
+    // Update payment if status changed.
+    // Stage 10c / R10-06: CAS from the status this poll decided from — a
+    // webhook that committed SUCCESS/REFUNDED while the provider call was in
+    // flight wins, and the stale poll result then runs no downstream effect.
+    let effectiveStatus: string = newStatus
+    let applied = false
     if (newStatus !== payment.status) {
-      await prisma.paymentTransaction.update({
-        where: { id: payment.id },
-        data: {
-          status: newStatus,
-          paidAt: newStatus === 'SUCCESS' ? new Date() : null,
-          rawStatus: {
-            ...(payment.rawStatus as any),
-            statusPoll: { ...statusResponse, timestamp: new Date().toISOString() },
-          },
+      const polled = await casTransactionStatus(payment.id, [payment.status], {
+        status: newStatus,
+        paidAt: newStatus === 'SUCCESS' ? new Date() : null,
+        rawStatus: {
+          ...(payment.rawStatus as any),
+          statusPoll: { ...statusResponse, timestamp: new Date().toISOString() },
         },
       })
+      applied = polled.applied
+      if (!applied) effectiveStatus = polled.current ?? newStatus
+    }
+    if (applied) {
       await ensurePaymentLedgerEvent(payment.id, undefined, {
         source: 'payments/intouch/status',
         responsecode: statusResponse.responsecode,
@@ -117,12 +128,21 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       }
     }
 
+    // When the CAS lost, report the authoritative (webhook-committed) state
+    // rather than the stale provider poll result.
+    const lostMessage: Record<string, string> = {
+      SUCCESS: 'Payment completed',
+      REFUNDED: 'Payment refunded',
+      FAILED: 'Payment failed',
+    }
     return res.status(200).json(
       successResponse({
         paymentId: payment.id,
-        status: newStatus.toLowerCase(),
+        status: effectiveStatus.toLowerCase(),
         amount: payment.amountCents / 100,
-        message: InTouchService.getErrorMessage(statusResponse.responsecode),
+        message: effectiveStatus === newStatus
+          ? InTouchService.getErrorMessage(statusResponse.responsecode)
+          : lostMessage[effectiveStatus] ?? InTouchService.getErrorMessage(statusResponse.responsecode),
         responseCode: statusResponse.responsecode,
       })
     )

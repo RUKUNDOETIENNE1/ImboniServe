@@ -5,6 +5,7 @@
 
 import crypto from 'crypto'
 import { fetchWithTimeout, FetchTimeoutError } from '@/lib/utils/fetch-with-timeout'
+import { InTouchService } from '@/lib/services/intouch.service'
 import {
   IPaymentProvider,
   PaymentProviderType,
@@ -233,24 +234,45 @@ export class InTouchProvider implements IPaymentProvider {
   }
 
   /**
-   * Verify payment status
-   * Note: InTouch uses callback/webhook for status updates.
-   * This method checks our local transaction status.
+   * Verify payment status.
+   *
+   * G2-D.4: queries the real provider status endpoint via
+   * InTouchService.getPaymentStatus (/api/gettransactionstatus/) so the
+   * verify-payment self-heal path can recover a lost webhook.
+   *
+   * `request.transactionId` maps to InTouch `requesttransactionid` (our
+   * order id); `request.providerReference` maps to the provider's own
+   * `transactionid` when captured in rawCallback.
    */
   async verifyPayment(request: PaymentVerificationRequest): Promise<PaymentVerificationResponse> {
-    // InTouch doesn't provide a direct status check API in the documentation
-    // Status updates come via webhook callback
-    // This method is used to check local database status
-    console.log('[InTouch] Verify payment called - status should come via webhook')
+    try {
+      const status = await InTouchService.getPaymentStatus(
+        request.transactionId,
+        request.providerReference
+      )
+      const isSuccess = InTouchService.isSuccess(status.responsecode)
+      const isPending = InTouchService.isPending(status.responsecode)
 
-    return {
-      success: false,
-      status: TransactionStatus.PROCESSING,
-      transactionId: request.transactionId,
-      error: 'InTouch uses webhook callbacks for status updates. Please wait for callback.',
-      metadata: {
-        note: 'Check transaction status in database after webhook received',
-      },
+      return {
+        success: isSuccess,
+        status: isSuccess
+          ? TransactionStatus.SUCCESS
+          : isPending
+            ? TransactionStatus.PROCESSING
+            : TransactionStatus.FAILED,
+        transactionId: request.transactionId,
+        providerReference: status.transactionid ?? request.providerReference,
+        paidAt: isSuccess ? new Date() : undefined,
+        metadata: status,
+      }
+    } catch (error: any) {
+      console.error('[InTouch] Verify payment failed:', error)
+      return {
+        success: false,
+        status: TransactionStatus.PROCESSING,
+        transactionId: request.transactionId,
+        error: error?.message || 'Status check failed',
+      }
     }
   }
 
@@ -320,6 +342,11 @@ export class InTouchProvider implements IPaymentProvider {
       case 'cancelled':
       case 'canceled':
         return TransactionStatus.CANCELLED
+      case 'refunded':
+      case 'refund':
+      case 'reversed':
+      case 'reversal':
+        return TransactionStatus.REFUNDED
       default:
         console.warn(`[InTouch] Unknown status: ${intouchStatus}`)
         return TransactionStatus.PENDING

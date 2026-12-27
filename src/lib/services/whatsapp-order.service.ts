@@ -5,6 +5,7 @@
 
 import { prisma } from '@/lib/prisma'
 import { formatCurrency } from '@/lib/utils/currency'
+import { createOrder as engineCreateOrder } from '@/lib/order-engine'
 import { normalizePhone, maskPhone } from '@/lib/utils/phone'
 import { logger } from '@/lib/logger'
 import { KitchenDispatchService } from './kitchen-dispatch.service'
@@ -386,6 +387,7 @@ export class WhatsAppOrderService {
   /**
    * Create order in database.
    * Prices are always taken from the MenuItem rows — never from the message.
+   * Basket economics come from the canonical Order Engine (G2-C).
    */
   private static async createOrder(
     businessId: string,
@@ -394,40 +396,25 @@ export class WhatsAppOrderService {
     items: Array<{ menuItem: any; quantity: number; note?: string; instructionTags?: string[] }>,
     orderNotes?: string
   ) {
-    const totalCents = items.reduce((sum, item) =>
-      sum + (item.menuItem.priceCents * item.quantity), 0
-    )
-
-    const orderNumber = `ORD-${Date.now()}-${Math.random().toString(36).substr(2, 6).toUpperCase()}`
-
-    const order = await prisma.sale.create({
-      data: {
-        orderNumber,
-        businessId,
-        tableId,
-        userId: staffId,
-        orderSource: 'WHATSAPP',
-        paymentMethod: 'CASH',
-        paymentStatus: 'PENDING',
-        totalAmountCents: totalCents,
-        status: 'PENDING',
-        notes: orderNotes,
-        items: {
-          create: items.map(item => ({
-            menuItemId: item.menuItem.id,
-            quantity: item.quantity,
-            unitPriceCents: item.menuItem.priceCents,
-            totalPriceCents: item.menuItem.priceCents * item.quantity,
-            instructions: item.note ? { notes: [item.note], source: 'WHATSAPP' } : undefined,
-            instructionTags: item.instructionTags || []
-          }))
-        }
-      },
+    const { sale: order } = await engineCreateOrder({
+      businessId,
+      items: items.map(item => ({
+        menuItemId: item.menuItem.id,
+        quantity: item.quantity,
+        notes: item.note,
+        instructionTags: item.instructionTags,
+      })),
+      orderSource: 'WHATSAPP',
+      userId: staffId,
+      tableId,
+      paymentMethod: 'CASH',
+      status: 'PENDING',
+      notes: orderNotes,
       include: {
         items: { include: { menuItem: true } },
         table: true,
-        business: { select: { currency: true } }
-      }
+        business: { select: { currency: true } },
+      },
     })
 
     log.info('WhatsApp order created', { orderId: order.id, businessId, tableId })

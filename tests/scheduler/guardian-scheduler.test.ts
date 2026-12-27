@@ -431,10 +431,11 @@ describe('vercel.json Hobby Plan Compatibility', () => {
       const s = c.schedule
       if (s.includes('*/')) return true
       const parts = s.split(/\s+/)
-      if (parts[0] !== '0') return true
-      if (parts[1].includes(',') || parts[1].includes('-') || parts[1].includes('/')) {
-        return true
-      }
+      // Once daily iff minute and hour are each a single fixed integer and
+      // the remaining fields are '*'.
+      if (!/^\d+$/.test(parts[0])) return true
+      if (!/^\d+$/.test(parts[1])) return true
+      if (parts.slice(2).some((p: string) => p !== '*')) return true
       return false
     })
     expect(subDaily).toEqual([])
@@ -456,8 +457,9 @@ describe('vercel.json Hobby Plan Compatibility', () => {
     expect(peCron.schedule).toBe('0 0 * * *')
   })
 
-  it('16. all crons should match daily pattern (0 N * * *)', () => {
-    const dailyPattern = /^0\s+([0-9]|1[0-9]|2[0-3])\s+\*\s+\*\s+\*$/
+  it('16. all crons should match daily pattern (M H * * *)', () => {
+    // Once-daily = fixed minute (0-59) + fixed hour (0-23), rest '*'.
+    const dailyPattern = /^([0-9]|[1-5][0-9])\s+([0-9]|1[0-9]|2[0-3])\s+\*\s+\*\s+\*$/
     for (const cron of vercelJson.crons) {
       expect(cron.schedule).toMatch(dailyPattern)
     }

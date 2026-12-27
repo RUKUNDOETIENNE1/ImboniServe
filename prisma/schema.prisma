@@ -110,6 +110,8 @@ model User {
   authoredArticles             EditorialArticle[]          @relation("AuthoredArticles")
   reviewedArticles             EditorialArticle[]          @relation("ReviewedArticles")
   publishedArticles            EditorialArticle[]          @relation("PublishedArticles")
+  entitlementGrantsGranted     EntitlementGrant[]          @relation("EntitlementGrantGrantedBy")
+  entitlementGrantsRevoked     EntitlementGrant[]          @relation("EntitlementGrantRevokedBy")
 }
 
 model Business {
@@ -214,6 +216,7 @@ model Business {
   serviceAreas                      ServiceArea[]
   buyerDocuments                    SmartDiningSlip[]         @relation("BuyerDocuments")
   subscriptions                     Subscription[]
+  entitlementGrants                 EntitlementGrant[]
   supplierOrders                    SupplierOrder[]
   tables                            Table[]
   tableSessions                     TableSession[]
@@ -327,6 +330,7 @@ model Plan {
   updatedAt           DateTime       @updatedAt
   businesses          Business[]
   subscriptions       Subscription[]
+  entitlementGrants   EntitlementGrant[]
 }
 
 model MenuItem {
@@ -657,6 +661,35 @@ model Subscription {
   billingEvents           BillingEvent[]
   business                Business                 @relation(fields: [businessId], references: [id])
   plan                    Plan                     @relation(fields: [planId], references: [id])
+}
+
+/// Explicit non-payment entitlement grants (E4).
+/// Distinguishes payment-backed Subscription records from administratively
+/// authorized TRIAL / COMPLIMENTARY access. Rows carry full provenance
+/// (granting admin, reason, reference) and are revoked, never deleted.
+model EntitlementGrant {
+  id              String    @id @default(cuid())
+  businessId      String
+  type            GrantType
+  planId          String
+  startDate       DateTime
+  endDate         DateTime
+  reason          String
+  reference       String?
+  grantedByUserId String
+  revokedAt       DateTime?
+  revokedByUserId String?
+  revokedReason   String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  business  Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  plan      Plan     @relation(fields: [planId], references: [id])
+  grantedBy User     @relation("EntitlementGrantGrantedBy", fields: [grantedByUserId], references: [id])
+  revokedBy User?    @relation("EntitlementGrantRevokedBy", fields: [revokedByUserId], references: [id])
+
+  @@index([businessId, revokedAt, endDate])
+  @@index([grantedByUserId])
 }
 
 model Invoice {
@@ -1459,6 +1492,8 @@ model PaymentTransaction {
   paymentProvider          PaymentProvider?
   status                   PaymentTransactionStatus
   affiliateCommissionsNew  AffiliateCommissionNew[]
+  founderCommissions       FounderCommission[]
+  marketerCommissions      MarketerCommission[]
   billingEvents            BillingEvent[]
   business                 Business                 @relation(fields: [businessId], references: [id], onDelete: Cascade)
   subscription             Subscription?            @relation(fields: [subscriptionId], references: [id])
@@ -1469,6 +1504,8 @@ model PaymentTransaction {
   reservation              Reservation?
   settlementLinks          SettlementTransactionLink[]
   exchangeRateSnapshot     CurrencyExchangeRate?    @relation(fields: [exchangeRateSnapshotId], references: [id])
+  refundedAmountCents      Int                      @default(0)
+  refunds                  PaymentRefund[]
 
   @@index([businessId])
   @@index([invoiceNumber])
@@ -1507,6 +1544,8 @@ model AffiliateCommissionNew {
   paymentTransaction    PaymentTransaction @relation(fields: [paymentTransactionId], references: [id])
   subscription          Subscription       @relation(fields: [subscriptionId], references: [id])
 
+  // One payment → at most one commission of each type (G2-D.2).
+  @@unique([paymentTransactionId, commissionType])
   @@index([affiliateId])
   @@index([businessId])
   @@index([status])
@@ -2392,6 +2431,11 @@ enum SubscriptionStatus {
   EXPIRED
   SUSPENDED
   CANCELLED
+}
+
+enum GrantType {
+  TRIAL
+  COMPLIMENTARY
 }
 
 /// Billing event types for chronological billing ledger
@@ -3859,6 +3903,10 @@ model ProfessionalMarketer {
   suspendedAt      DateTime?
   suspensionReason String?
 
+  // Negotiated commission terms (null = program defaults apply)
+  commissionRatePercent Float? // Recurring commission rate in percent units (e.g. 15 = 15%)
+  signupBonusCents      Int?   // One-time signup bonus override in cents
+
   // Metadata
   onboardedBy String? // Admin who approved
   notes       String?
@@ -3939,10 +3987,17 @@ model MarketerCommission {
   businessId String // Which business generated this (read-only reference)
   invoiceId  String? // Optional link to Invoice (read-only reference)
 
+  // Canonical payment linkage (G2-D.2). Nullable for legacy rows;
+  // uniqueness enforced with type so one payment can hold at most one
+  // commission of each type.
+  paymentTransactionId String?
+  paymentTransaction   PaymentTransaction? @relation(fields: [paymentTransactionId], references: [id])
+
   // Commission details
   type        MarketerCommissionType
   amountCents Int
   currency    String                 @default("RWF")
+  ratePercent Float? // Effective rate at creation — historical snapshot (percent units)
 
   // Lifecycle
   status      MarketerCommissionStatus @default(PENDING)
@@ -3954,6 +4009,7 @@ model MarketerCommission {
   periodMonth Int? // For recurring (1-12)
   description String?
 
+  @@unique([paymentTransactionId, type])
   @@index([marketerId, status])
   @@index([businessId])
   @@index([status])
@@ -4442,6 +4498,9 @@ model IdempotencyKey {
   requestBody  Json?
   responseBody Json?
   statusCode   Int?
+  // Set inside the order-creation transaction: lets a retry recover the
+  // committed Sale even if the process dies before storeResponse runs.
+  saleId       String?
   createdAt    DateTime @default(now())
   expiresAt    DateTime
 
@@ -5580,6 +5639,12 @@ model FounderCommission {
   codeId       String?
   invoiceId    String?
 
+  // Canonical payment linkage (G2-D.2). Nullable for legacy rows;
+  // uniqueness enforced with type so one payment can hold at most one
+  // commission of each type.
+  paymentTransactionId String?
+  paymentTransaction   PaymentTransaction? @relation(fields: [paymentTransactionId], references: [id])
+
   type         FounderCommissionType
   amountCents  Int
   currency     String                  @default("RWF")
@@ -5595,6 +5660,7 @@ model FounderCommission {
 
   partner      FounderPartner          @relation(fields: [partnerId], references: [id], onDelete: Cascade)
 
+  @@unique([paymentTransactionId, type])
   @@index([partnerId, status])
   @@index([businessId])
   @@index([status])
@@ -6543,4 +6609,62 @@ enum GuardianMode {
   OFF
   SHADOW
   ASSIST
+}
+
+enum PaymentRefundStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+enum CommissionReversalSourceType {
+  FOUNDER
+  MARKETER
+  AFFILIATE
+}
+
+// G2-D.3: append-only refund record. One row per refund attempt against a
+// PaymentTransaction; refundReference is the replay-dedupe invariant.
+model PaymentRefund {
+  id                     String              @id @default(cuid())
+  createdAt              DateTime            @default(now())
+  updatedAt              DateTime            @updatedAt
+  paymentTransactionId   String
+  businessId             String
+  refundReference        String              @unique
+  amountCents            Int
+  reason                 String?
+  status                 PaymentRefundStatus @default(PENDING)
+  gatewayRefundReference String?
+  paymentTransaction     PaymentTransaction  @relation(fields: [paymentTransactionId], references: [id], onDelete: Cascade)
+  reversals              CommissionReversal[]
+
+  @@index([paymentTransactionId])
+  @@index([businessId])
+}
+
+// G2-D.3: append-only commission clawback. The original commission row is
+// never rewritten; the net position = commission.amountCents - SUM(reversals).
+// beneficiaryId denormalizes the commission owner (partnerId / marketerId /
+// affiliate userId) so per-beneficiary netting is a single aggregate.
+model CommissionReversal {
+  id                   String                        @id @default(cuid())
+  createdAt            DateTime                      @default(now())
+  paymentRefundId      String
+  paymentTransactionId String
+  businessId           String
+  sourceType           CommissionReversalSourceType
+  sourceId             String
+  beneficiaryId        String
+  amountCents          Int
+  // Negative-forward settlement: set once the reversal has been netted
+  // against a payout; NULL means the clawback is still outstanding.
+  offsetByPayoutId     String?
+  offsetAt             DateTime?
+  paymentRefund        PaymentRefund                 @relation(fields: [paymentRefundId], references: [id], onDelete: Cascade)
+
+  @@unique([paymentRefundId, sourceType, sourceId])
+  @@index([paymentTransactionId])
+  @@index([businessId])
+  @@index([sourceType, beneficiaryId])
 }

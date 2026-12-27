@@ -8,12 +8,10 @@ import { prisma } from '@/lib/prisma';
 import { logger } from '@/lib/logger';
 import { RevenueEventService } from './revenue-event.service';
 import { MarketerWalletService } from './marketer-wallet.service';
+import { CommissionRateService } from './commission-rate.service';
 
 const log = logger.child({ service: 'marketer-commission' });
 
-// Commission rates
-const SIGNUP_BONUS_CENTS = 5000000; // 50,000 RWF one-time
-const RECURRING_RATE_PERCENT = 15; // 15% of subscription revenue
 const MAX_RECURRING_MONTHS = 12; // 12 months max
 
 // Validation period
@@ -26,6 +24,7 @@ export class MarketerCommissionService {
   static async createSignupBonus(params: {
     marketerId: string;
     businessId: string;
+    paymentTransactionId?: string;
     description?: string;
   }) {
     // Check if signup bonus already exists
@@ -45,10 +44,21 @@ export class MarketerCommissionService {
       return existing;
     }
 
-    const business = await prisma.business.findUnique({
-      where: { id: params.businessId },
-      select: { currency: true }
-    });
+    const [business, marketer] = await Promise.all([
+      prisma.business.findUnique({
+        where: { id: params.businessId },
+        select: { currency: true }
+      }),
+      prisma.professionalMarketer.findUnique({
+        where: { id: params.marketerId },
+        select: { commissionRatePercent: true, signupBonusCents: true }
+      })
+    ]);
+
+    // Negotiated terms on the marketer record win; documented program
+    // defaults apply only when unconfigured (CommissionRateService).
+    const terms = CommissionRateService.resolveMarketerTerms(marketer ?? {})
+    const bonusAmountCents = terms.signupBonusCents;
 
     const lockedUntil = new Date();
     lockedUntil.setDate(lockedUntil.getDate() + VALIDATION_PERIOD_DAYS);
@@ -57,9 +67,11 @@ export class MarketerCommissionService {
       data: {
         marketerId: params.marketerId,
         businessId: params.businessId,
+        paymentTransactionId: params.paymentTransactionId ?? null,
         type: 'SIGNUP_BONUS',
-        amountCents: SIGNUP_BONUS_CENTS,
+        amountCents: bonusAmountCents,
         currency: business?.currency || 'RWF',
+        ratePercent: 0,
         status: 'PENDING',
         lockedUntil,
         description: params.description || 'Signup bonus for new business'
@@ -69,7 +81,7 @@ export class MarketerCommissionService {
     // Add to wallet pending balance
     await MarketerWalletService.addToPending(
       params.marketerId,
-      SIGNUP_BONUS_CENTS,
+      bonusAmountCents,
       'Signup bonus commission'
     );
 
@@ -82,7 +94,7 @@ export class MarketerCommissionService {
         marketerId: params.marketerId,
         businessId: params.businessId,
         type: 'SIGNUP_BONUS',
-        amountCents: SIGNUP_BONUS_CENTS
+        amountCents: bonusAmountCents
       }
     });
 
@@ -90,7 +102,7 @@ export class MarketerCommissionService {
       commissionId: commission.id,
       marketerId: params.marketerId,
       businessId: params.businessId,
-      amountCents: SIGNUP_BONUS_CENTS
+      amountCents: bonusAmountCents
     });
 
     return commission;
@@ -103,7 +115,7 @@ export class MarketerCommissionService {
   static async createRecurringCommission(params: {
     marketerId: string;
     businessId: string;
-    invoiceId: string;
+    paymentTransactionId: string;
     invoiceAmountCents: number;
     description?: string;
   }) {
@@ -128,14 +140,24 @@ export class MarketerCommissionService {
     }
 
     const periodMonth = existingCount + 1;
-    const commissionAmount = Math.round(
-      (params.invoiceAmountCents * RECURRING_RATE_PERCENT) / 100
-    );
 
-    const business = await prisma.business.findUnique({
-      where: { id: params.businessId },
-      select: { currency: true }
-    });
+    const [business, marketer] = await Promise.all([
+      prisma.business.findUnique({
+        where: { id: params.businessId },
+        select: { currency: true }
+      }),
+      prisma.professionalMarketer.findUnique({
+        where: { id: params.marketerId },
+        select: { commissionRatePercent: true }
+      })
+    ]);
+
+    // Negotiated rate on the marketer record wins; documented program
+    // default applies only when unconfigured.
+    const ratePercent = CommissionRateService.resolveMarketerTerms(marketer ?? {}).ratePercent;
+    const commissionAmount = Math.round(
+      (params.invoiceAmountCents * ratePercent) / 100
+    );
 
     const lockedUntil = new Date();
     lockedUntil.setDate(lockedUntil.getDate() + VALIDATION_PERIOD_DAYS);
@@ -144,14 +166,15 @@ export class MarketerCommissionService {
       data: {
         marketerId: params.marketerId,
         businessId: params.businessId,
-        invoiceId: params.invoiceId,
+        paymentTransactionId: params.paymentTransactionId,
         type: 'RECURRING_REVENUE',
         amountCents: commissionAmount,
         currency: business?.currency || 'RWF',
+        ratePercent,
         status: 'PENDING',
         lockedUntil,
         periodMonth,
-        description: params.description || `Month ${periodMonth} recurring commission (${RECURRING_RATE_PERCENT}%)`
+        description: params.description || `Month ${periodMonth} recurring commission (${ratePercent}%)`
       }
     });
 
@@ -170,7 +193,7 @@ export class MarketerCommissionService {
       payload: {
         marketerId: params.marketerId,
         businessId: params.businessId,
-        invoiceId: params.invoiceId,
+        paymentTransactionId: params.paymentTransactionId,
         type: 'RECURRING_REVENUE',
         amountCents: commissionAmount,
         periodMonth
@@ -285,7 +308,7 @@ export class MarketerCommissionService {
    * Get commission stats for a marketer
    */
   static async getCommissionStats(marketerId: string) {
-    const [total, pending, validated, paid] = await Promise.all([
+    const [total, pending, validated, paid, reversed] = await Promise.all([
       prisma.marketerCommission.aggregate({
         where: { marketerId },
         _sum: { amountCents: true },
@@ -305,8 +328,16 @@ export class MarketerCommissionService {
         where: { marketerId, status: 'PAID' },
         _sum: { amountCents: true },
         _count: true
+      }),
+      // G2-D.3: clawback totals net against outstanding economics
+      prisma.commissionReversal.aggregate({
+        where: { sourceType: 'MARKETER', beneficiaryId: marketerId },
+        _sum: { amountCents: true },
+        _count: true
       })
     ]);
+
+    const reversedCents = reversed._sum.amountCents || 0;
 
     return {
       total: {
@@ -324,6 +355,13 @@ export class MarketerCommissionService {
       paid: {
         amountCents: paid._sum.amountCents || 0,
         count: paid._count
+      },
+      reversed: {
+        amountCents: reversedCents,
+        count: reversed._count
+      },
+      net: {
+        totalCents: (total._sum.amountCents || 0) - reversedCents
       }
     };
   }

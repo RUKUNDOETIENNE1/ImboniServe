@@ -48,4 +48,6 @@ export type {
 // Components
 export { KnowledgeIngestionPipeline } from './ingestion'
 export { KnowledgeStore } from './store'
+export type { IKnowledgeStore } from './store'
+export { PrismaKnowledgeStore, knowledgeNaturalId } from './prisma-store'
 export { KnowledgeSerializer } from './serializer'

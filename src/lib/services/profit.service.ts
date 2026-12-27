@@ -1,7 +1,7 @@
 import { prisma } from '@/lib/prisma'
-import { PaymentStatus } from '@prisma/client'
 import { FinancialTruthService, CostSource } from './financial-truth.service'
 import { getBusinessDayBoundary } from '@/lib/utils/timezone'
+import { completedRevenueWhere } from '@/lib/revenue/completed-revenue'
 
 export class ProfitService {
   /**
@@ -29,7 +29,7 @@ export class ProfitService {
           gte: startOfDay,
           lte: endOfDay,
         },
-        paymentStatus: PaymentStatus.COMPLETED,
+        ...completedRevenueWhere(),
       },
       select: {
         id: true,
@@ -102,7 +102,7 @@ export class ProfitService {
               gte: dayStart,
               lte: dayEnd,
             },
-            paymentStatus: PaymentStatus.COMPLETED,
+            ...completedRevenueWhere(),
           },
           select: {
             totalAmountCents: true,
@@ -172,7 +172,7 @@ export class ProfitService {
           gte: start,
           lte: end,
         },
-        paymentStatus: PaymentStatus.COMPLETED,
+        ...completedRevenueWhere(),
       },
       select: {
         id: true,
@@ -223,7 +223,7 @@ export class ProfitService {
           createdAt: {
             gte: startDate,
           },
-          paymentStatus: PaymentStatus.COMPLETED,
+          ...completedRevenueWhere(),
         },
       },
       _sum: {

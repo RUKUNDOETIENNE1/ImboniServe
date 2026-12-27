@@ -1,3 +1,4 @@
+import './safety/require-safe-db' // G2-A db-safety-guard: fail closed on non-disposable DB target
 /**
  * Block 4C Validation Suite — FIXED
  * Supplier + Product Matching Validation

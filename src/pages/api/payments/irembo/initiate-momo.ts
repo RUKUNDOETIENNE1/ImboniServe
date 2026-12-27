@@ -55,6 +55,18 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
       return res.status(400).json({ error: 'Invoice has expired. Please create a new invoice' })
     }
 
+    // R8.2: REFUNDED is terminal — never re-initiate a refunded invoice.
+    if (transaction.status === 'REFUNDED') {
+      return res.status(400).json({ error: 'This invoice has been refunded and is permanently closed. Please create a new invoice.' })
+    }
+
+    // R9: an in-flight MoMo push (referenceId already assigned by a prior
+    // initiation) must not be pushed again — the customer could approve
+    // both pushes and be charged twice.
+    if (transaction.referenceId && (transaction.status === 'PENDING' || transaction.status === 'PROCESSING')) {
+      return res.status(409).json({ error: 'A payment is already in progress for this invoice' })
+    }
+
     // Initiate MoMo push
     const result = await IremboPayService.initiateMomoPush({
       invoiceNumber,
@@ -62,9 +74,15 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
       paymentProvider: provider as 'MTN' | 'AIRTEL'
     })
 
-    // Update transaction
-    await prisma.paymentTransaction.update({
-      where: { id: transaction.id },
+    // Update transaction — CAS restricted to retryable statuses AND the
+    // referenceId observed above: a concurrent initiation that already
+    // recorded its push reference fails this claim instead of double-pushing.
+    const txClaim = await prisma.paymentTransaction.updateMany({
+      where: {
+        id: transaction.id,
+        status: { in: ['PENDING', 'FAILED'] },
+        referenceId: transaction.referenceId,
+      },
       data: {
         paymentMethod: 'MOMO_PUSH',
         paymentProvider: provider as 'MTN' | 'AIRTEL',
@@ -73,6 +91,14 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
         status: 'PENDING'
       }
     })
+    if (txClaim.count === 0) {
+      // Provider push already in flight — make the possible orphan observable.
+      console.error('[Irembo MoMo] CAS claim lost after provider push — in-flight payment may be untracked:', {
+        invoiceNumber,
+        transactionId: transaction.id,
+      })
+      return res.status(409).json({ error: 'Invoice reached a terminal state — initiation aborted' })
+    }
 
     return res.status(200).json({
       success: true,

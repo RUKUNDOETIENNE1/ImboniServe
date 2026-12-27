@@ -1,3 +1,4 @@
+require('./safety/require-safe-db.js') // G2-A db-safety-guard: fail closed on non-disposable DB target
 // GPV-001 Phase 10: Inventory Verification
 // Tests: create item, list, update, stock adjustments (ADD/REMOVE/WASTE/ADJUSTMENT),
 //        low stock alerts, negative stock prevention, audit trail, close-day link

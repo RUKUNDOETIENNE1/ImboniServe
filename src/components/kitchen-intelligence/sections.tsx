@@ -214,8 +214,14 @@ export function QueueSection({ queue }: QueueProps) {
         </div>
         <div>
           <p className="text-sm font-medium text-gray-500 mb-2">Longest Queue</p>
-          <p className="text-xl font-bold text-gray-900">{queue.longestQueue.station}</p>
-          <p className="text-sm text-gray-600">{queue.longestQueue.length} orders • {queue.longestQueue.time}</p>
+          {queue.longestQueue ? (
+            <>
+              <p className="text-xl font-bold text-gray-900">{queue.longestQueue.station}</p>
+              <p className="text-sm text-gray-600">{queue.longestQueue.length} orders • {queue.longestQueue.time}</p>
+            </>
+          ) : (
+            <p className="text-sm text-gray-500">No queue pressure recorded</p>
+          )}
         </div>
       </div>
 
@@ -250,20 +256,34 @@ export function PreparationSection({ preparation }: PreparationProps) {
         <div>
           <p className="text-sm font-medium text-gray-500 mb-2">Average Preparation</p>
           <p className="text-2xl font-bold text-gray-900">{preparation.average}</p>
-          <div className="flex items-center gap-1 mt-1">
-            <Icon className="w-4 h-4 text-gray-600" />
-            <span className="text-sm text-gray-600 capitalize">{preparation.trend}</span>
-          </div>
+          {preparation.trend && (
+            <div className="flex items-center gap-1 mt-1">
+              <Icon className="w-4 h-4 text-gray-600" />
+              <span className="text-sm text-gray-600 capitalize">{preparation.trend}</span>
+            </div>
+          )}
         </div>
         <div>
           <p className="text-sm font-medium text-gray-500 mb-2">Fastest</p>
-          <p className="text-lg font-bold text-green-600">{preparation.fastest.recipe}</p>
-          <p className="text-sm text-gray-600">{preparation.fastest.time} • {preparation.fastest.station}</p>
+          {preparation.fastest ? (
+            <>
+              <p className="text-lg font-bold text-green-600">{preparation.fastest.recipe}</p>
+              <p className="text-sm text-gray-600">{preparation.fastest.time} • {preparation.fastest.station}</p>
+            </>
+          ) : (
+            <p className="text-sm text-gray-500">No measured preparation data</p>
+          )}
         </div>
         <div>
           <p className="text-sm font-medium text-gray-500 mb-2">Slowest</p>
-          <p className="text-lg font-bold text-orange-600">{preparation.slowest.recipe}</p>
-          <p className="text-sm text-gray-600">{preparation.slowest.time} • {preparation.slowest.station}</p>
+          {preparation.slowest ? (
+            <>
+              <p className="text-lg font-bold text-orange-600">{preparation.slowest.recipe}</p>
+              <p className="text-sm text-gray-600">{preparation.slowest.time} • {preparation.slowest.station}</p>
+            </>
+          ) : (
+            <p className="text-sm text-gray-500">No measured preparation data</p>
+          )}
         </div>
       </div>
 
@@ -376,17 +396,31 @@ export function RecoverySection({ recovery }: { recovery: RecoveryDisplay }) {
         <div>
           <p className="text-sm font-medium text-gray-500 mb-2">Average Recovery</p>
           <p className="text-2xl font-bold text-gray-900">{recovery.averageTime}</p>
-          <p className="text-sm text-gray-600 mt-1">Score: {recovery.score}/100</p>
+          {recovery.score !== undefined && (
+            <p className="text-sm text-gray-600 mt-1">Score: {recovery.score}/100</p>
+          )}
         </div>
         <div>
           <p className="text-sm font-medium text-gray-500 mb-2">Fastest</p>
-          <p className="text-lg font-bold text-green-600">{recovery.fastest.time}</p>
-          <p className="text-sm text-gray-600">{recovery.fastest.event}</p>
+          {recovery.fastest ? (
+            <>
+              <p className="text-lg font-bold text-green-600">{recovery.fastest.time}</p>
+              <p className="text-sm text-gray-600">{recovery.fastest.event}</p>
+            </>
+          ) : (
+            <p className="text-sm text-gray-500">No recovery events recorded</p>
+          )}
         </div>
         <div>
           <p className="text-sm font-medium text-gray-500 mb-2">Slowest</p>
-          <p className="text-lg font-bold text-orange-600">{recovery.slowest.time}</p>
-          <p className="text-sm text-gray-600">{recovery.slowest.event}</p>
+          {recovery.slowest ? (
+            <>
+              <p className="text-lg font-bold text-orange-600">{recovery.slowest.time}</p>
+              <p className="text-sm text-gray-600">{recovery.slowest.event}</p>
+            </>
+          ) : (
+            <p className="text-sm text-gray-500">No recovery events recorded</p>
+          )}
         </div>
       </div>
     </div>

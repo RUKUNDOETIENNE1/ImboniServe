@@ -66,11 +66,9 @@ export function calculateConvenienceFee(
   // Calculate base amount (exclude tips if configured)
   const baseAmount = excludeTips && config.excludeTips ? subtotal - tipsAmount : subtotal;
 
-  // Calculate raw fee
-  let rawFee = (baseAmount * config.percent) / 100;
-
-  // Apply min/max caps
-  rawFee = Math.max(config.minFee, Math.min(rawFee, config.maxFee));
+  // PD-01 locked policy: flat percent of the applicable amount — no min/max
+  // caps. e.g. 118 RWF → 6 RWF, never floored to a minimum.
+  const rawFee = (baseAmount * config.percent) / 100;
 
   // Round to nearest RWF
   const convenienceFee = Math.round(rawFee);

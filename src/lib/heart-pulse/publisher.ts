@@ -1,8 +1,9 @@
 /**
  * Heart Pulse Core - Event Publisher
  * 
- * Standardized event publishing with delivery monitoring and correlation tracking.
- * Wraps Pusher with observability and consistent event contracts.
+ * Standardized REALTIME publishing with delivery monitoring and correlation tracking.
+ * Wraps Pusher with observability and consistent event contracts. Fire-and-forget: nothing is
+ * persisted here (durable events live in TicketEvent).
  * 
  * @see IAS-001 (Observability First, Event-Driven by Default)
  * @see IEC-001 (Every Release Must Earn Trust)

@@ -1,3 +1,4 @@
+require('./safety/require-safe-db.js') // G2-A db-safety-guard: fail closed on non-disposable DB target
 // GPV Payment Confirmation Test
 const http = require('http');
 const { PrismaClient } = require('@prisma/client');

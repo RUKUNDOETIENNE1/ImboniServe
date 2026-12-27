@@ -35,6 +35,15 @@ if not exist node_modules\ (
   )
 )
 echo.
+echo [db-guard] Verifying disposable database target...
+call node scripts\safety\db-guard.js --require-safe
+if %errorlevel% neq 0 (
+  echo ERROR: db-guard refused — refusing to run migrations against a non-disposable database.
+  echo.
+  pause
+  exit /b %errorlevel%
+)
+echo.
 echo [3/6] Applying database migrations (deploy)...
 call npx prisma migrate deploy
 if %errorlevel% neq 0 (

@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { getServerSession } from 'next-auth/next'
 import { authOptions } from '@/pages/api/auth/[...nextauth]'
 import { prisma } from '@/lib/prisma'
+import { createOrder as engineCreateOrder } from '@/lib/order-engine'
 import { successResponse, errorResponse, unauthorizedResponse } from '@/lib/api/response-helpers'
 import { withErrorHandler } from '@/lib/middleware/error-handler.middleware'
 
@@ -58,50 +59,31 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     return res.status(403).json(errorResponse('Cannot schedule orders for another business'))
   }
 
-  let totalCents = 0
-  const orderItems = items.map((item: any) => {
-    const menuItem = menuItems.find(mi => mi.id === item.menuItemId)
-    if (!menuItem) throw new Error(`Menu item ${item.menuItemId} not found`)
-    if (menuItem.businessId !== authoritativeBusinessId) throw new Error('Cross-business item rejected')
-    
-    const itemTotal = menuItem.priceCents * item.quantity
-    totalCents += itemTotal
-
-    return {
+  // Canonical Order Engine (G2-C): basket economics + Sale/SaleItem
+  // persistence. Scheduling semantics stay with this route.
+  const { sale: order } = await engineCreateOrder({
+    businessId: authoritativeBusinessId,
+    items: items.map((item: any) => ({
       menuItemId: item.menuItemId,
       quantity: item.quantity,
-      unitPriceCents: menuItem.priceCents,
-      totalPriceCents: itemTotal,
-      instructions: item.notes ? { notes: [item.notes], source: 'QR_REMOTE' } : undefined,
-      instructionTags: Array.isArray(item.instructionTags) ? item.instructionTags : []
-    }
-  })
-
-  // Create pre-order
-  const order = await prisma.sale.create({
-    data: {
-      businessId: authoritativeBusinessId,
-      userId: (session.user as any).id,
-      orderSource: 'QR_REMOTE',
-      paymentMethod: 'CASH',
-      paymentStatus: 'PENDING',
-      totalAmountCents: totalCents,
-      status: 'PENDING',
-      scheduledAt: scheduledTime,
-      customerName: customerName || session.user.name,
-      customerPhone: customerPhone || (session.user as any).phone,
-      orderNumber: `PRE-${Date.now()}-${Math.random().toString(36).substr(2, 6).toUpperCase()}`,
-      items: {
-        create: orderItems
-      }
-    },
+      notes: item.notes,
+      instructionTags: Array.isArray(item.instructionTags) ? item.instructionTags : [],
+    })),
+    orderSource: 'QR_REMOTE',
+    userId: (session.user as any).id,
+    paymentMethod: 'CASH',
+    status: 'PENDING',
+    scheduledAt: scheduledTime,
+    customerName: customerName || session.user.name,
+    customerPhone: customerPhone || (session.user as any).phone,
+    orderNumber: `PRE-${Date.now()}-${Math.random().toString(36).substr(2, 6).toUpperCase()}`,
     include: {
       items: {
         include: {
           menuItem: { select: { name: true } }
         }
       }
-    }
+    },
   })
 
   return res.status(201).json(successResponse({

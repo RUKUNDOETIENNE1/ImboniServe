@@ -25,6 +25,7 @@ const mockPrisma = {
   outlet: { findFirst: jest.fn() },
   sale: {
     findUnique: jest.fn(),
+    findUniqueOrThrow: jest.fn(),
     findFirst: jest.fn(),
     findMany: jest.fn(),
     create: jest.fn(),
@@ -266,6 +267,14 @@ function mockSaleLookup(order: any, boundJti: string | null) {
 describe('P1-5 /api/payments/momo/initiate', () => {
   const body = { orderId: ORDER_CUID, provider: 'MTN', phoneNumber: '250788123456' }
 
+  beforeEach(() => {
+    // Stage 9/R8.1: initiation claims are CAS updateMany — a won claim
+    // returns count:1. Without this the success paths hit `.count` on
+    // undefined and 500.
+    mockPrisma.paymentTransaction.updateMany.mockResolvedValue({ count: 1 })
+    mockPrisma.sale.updateMany.mockResolvedValue({ count: 1 })
+  })
+
   it('unauthenticated (no session, no token) → 401', async () => {
     mockGetServerSession.mockResolvedValue(null)
     mockSaleLookup(momoOrder(), 'jti-order')
@@ -401,6 +410,10 @@ describe('P1-1 SalesService.createSale server-authoritative pricing', () => {
 // ═══════════════════════════════ P1-2 ═══════════════════════════════════
 describe('P1-2 /api/sales/[id] method-level permissions', () => {
   beforeEach(() => {
+    // Stage 10c / R10-07: updateSale claims via conditional updateMany and
+    // re-reads with findUniqueOrThrow — a won claim returns count:1.
+    mockPrisma.sale.updateMany.mockResolvedValue({ count: 1 })
+    mockPrisma.sale.findUniqueOrThrow.mockResolvedValue({ id: 'sale-1' })
     mockResolveBusinessContext.mockImplementation(async (req: any, res: any) => {
       const s = await mockGetServerSession(req, res)
       if (!s?.user) { res.status(401).json({ error: 'Unauthorized' }); return null }

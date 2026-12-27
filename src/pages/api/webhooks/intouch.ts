@@ -9,6 +9,7 @@ import { InTouchProvider } from '@/lib/payments/providers/intouch.provider'
 import { TransactionStatus, BillingCycle } from '@/lib/payments/types'
 import { PaymentTransactionStatus, BillingEventType } from '@prisma/client'
 import { SubscriptionEngine } from '@/lib/payments/subscription.engine'
+import { CommissionAccrualService } from '@/lib/services/commission-accrual.service'
 import { logBillingEvent } from '@/lib/services/billing-ledger.service'
 import { counter } from '@/lib/observability/metrics'
 import { AlertDeliveryService } from '@/lib/services/alert-delivery.service'
@@ -123,12 +124,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(200).json({ message: 'Transaction not found' })
     }
 
-    // Check for duplicate webhook (idempotency)
-    if (transaction.webhookVerified && transaction.status === PaymentTransactionStatus.SUCCESS) {
-      console.log('[InTouch Webhook] Duplicate webhook ignored:', transaction.id)
-      return res.status(200).json({ message: 'Already processed' })
-    }
-
     // Map provider status to internal status
     const mappedStatus: PaymentTransactionStatus =
       webhookPayload.status === TransactionStatus.SUCCESS
@@ -141,6 +136,54 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         ? PaymentTransactionStatus.REFUNDED
         : PaymentTransactionStatus.FAILED
 
+    // Check for duplicate webhook (idempotency). Only a repeated SUCCESS on a
+    // verified-successful transaction is a no-op; a REFUNDED notification on a
+    // successful transaction is new information and must reach refund handling.
+    if (
+      transaction.webhookVerified &&
+      transaction.status === PaymentTransactionStatus.SUCCESS &&
+      mappedStatus === PaymentTransactionStatus.SUCCESS
+    ) {
+      console.log('[InTouch Webhook] Duplicate webhook ignored:', transaction.id)
+      return res.status(200).json({ message: 'Already processed' })
+    }
+
+    // G2-D.3: REFUNDED is a terminal financial state. A stale/replayed
+    // non-REFUNDED webhook (e.g. a delayed SUCCESS delivered after a refund)
+    // must never resurrect a refunded payment or its sale.
+    if (
+      transaction.status === PaymentTransactionStatus.REFUNDED &&
+      mappedStatus !== PaymentTransactionStatus.REFUNDED
+    ) {
+      console.log('[InTouch Webhook] Ignoring stale status on refunded transaction:', {
+        id: transaction.id,
+        incoming: mappedStatus,
+      })
+      return res.status(200).json({ message: 'Transaction already refunded; stale status ignored' })
+    }
+
+    // G2-D.3: a provider-confirmed refund notification routes through the
+    // canonical RefundService (append-only PaymentRefund + ledger reversal +
+    // commission clawback). Never call the provider again from here.
+    if (mappedStatus === PaymentTransactionStatus.REFUNDED) {
+      try {
+        const { RefundService } = await import('@/lib/services/refund.service')
+        const raw = webhookPayload.rawPayload as any
+        const providerRefundRef =
+          raw?.refundtransactionid ?? raw?.refundtxid ?? raw?.refundid ?? raw?.transactionid
+        await RefundService.processRefund({
+          paymentTransactionId: transaction.id,
+          reason: 'Provider refund notification',
+          refundReference: `WHREF-${transaction.id}-${providerRefundRef ?? 'full'}`,
+          gatewayRefundReference: providerRefundRef != null ? String(providerRefundRef) : undefined,
+          providerConfirmed: true,
+        })
+      } catch (e) {
+        console.error('[InTouch Webhook] Refund processing failed:', e)
+      }
+      return res.status(200).json({ received: true })
+    }
+
     // Use the validated signature captured earlier (if present)
     const signatureToStore = intouchSignature
 
@@ -152,6 +195,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // For non-Sale transactions (subscriptions, marketplace, reservations, tap-and-leave),
     // the existing direct update path is retained as those have their own completion logic.
     let saleCompletedViaCanonicalPath = false
+    // Stage 10b / R10-02: downstream effects (slip finalize, reservation
+    // deposit, subscription activation, commission, marketplace) may only
+    // run when the transaction's status transition was actually applied.
+    // A rejected CAS must never be treated as a successful transition.
+    let paymentTransitionApplied = false
 
     if (mappedStatus === PaymentTransactionStatus.SUCCESS) {
       // Find Sale linked to this PaymentTransaction.
@@ -242,6 +290,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             { source: 'intouch-webhook' }
           )
           saleCompletedViaCanonicalPath = true
+          paymentTransitionApplied = true
           console.log('[InTouch Webhook] Sale completed via canonical PaymentCompletionService:', {
             transactionId: transaction.id,
             saleId: sale.id,
@@ -274,8 +323,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // reservation, tap-and-leave), update PaymentTransaction status directly.
     // This preserves the existing behavior for non-sale payment flows.
     if (!saleCompletedViaCanonicalPath) {
-      await prisma.paymentTransaction.update({
-        where: { id: transaction.id },
+      // R8.2: CAS guard — SUCCESS and REFUNDED are terminal. A stale or
+      // replayed provider status must never regress them (e.g. a delayed
+      // FAILED arriving after SUCCESS). Billing event fires only when the
+      // status actually transitioned.
+      // Stage 10b / R10-03: mappedStatus is excluded from the claim set so a
+      // same-status replay matches zero rows — repeated FAILED/CANCELLED/
+      // PROCESSING deliveries cannot create duplicate billing events. The
+      // predicate is evaluated under the row lock, so concurrent duplicate
+      // deliveries serialize to exactly one winner.
+      const statusClaim = await prisma.paymentTransaction.updateMany({
+        where: {
+          id: transaction.id,
+          status: { notIn: [PaymentTransactionStatus.SUCCESS, PaymentTransactionStatus.REFUNDED, mappedStatus] },
+        },
         data: {
           status: mappedStatus,
           paidAt: mappedStatus === PaymentTransactionStatus.SUCCESS ? webhookPayload.timestamp : null,
@@ -286,14 +347,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         },
       })
 
+      paymentTransitionApplied = statusClaim.count > 0
+      if (!paymentTransitionApplied) {
+        console.log('[InTouch Webhook] Ignoring stale status on terminal transaction:', {
+          id: transaction.id,
+          currentStatus: transaction.status,
+          incoming: mappedStatus,
+        })
+      } else {
       // Log billing event for transaction result
       const eventType: BillingEventType =
         mappedStatus === PaymentTransactionStatus.SUCCESS
           ? BillingEventType.PAYMENT_SUCCESS
           : mappedStatus === PaymentTransactionStatus.CANCELLED
           ? BillingEventType.PAYMENT_CANCELLED
-          : mappedStatus === PaymentTransactionStatus.REFUNDED
-          ? BillingEventType.PAYMENT_REFUNDED
           : mappedStatus === PaymentTransactionStatus.PROCESSING
           ? BillingEventType.PAYMENT_PROCESSING
           : BillingEventType.PAYMENT_FAILED
@@ -304,11 +371,21 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         eventType,
         metadata: webhookPayload.rawPayload as any,
       })
+      }
     }
 
     counter('webhook_processed_total', 'Webhooks processed').inc({ provider: 'intouch', status: mappedStatus })
     const domain = (transaction as any).marketplaceOrderId ? 'marketplace' : (transaction.subscriptionId ? 'subscription' : 'general')
     counter('payments_status_total', 'Payments by status').inc({ provider: 'intouch', status: mappedStatus, domain })
+
+    // Stage 10b / R10-02: when the status transition was rejected (stale or
+    // duplicate event on a terminal/already-transitioned transaction), no
+    // downstream business effect may run — a stale FAILED must not mark a
+    // paid slip/reservation/marketplace order failed, and a replayed event
+    // must not re-fire finalization or activation side effects.
+    if (!paymentTransitionApplied) {
+      return res.status(200).json({ message: 'Webhook processed successfully' })
+    }
 
     const rawRequest = (transaction.rawRequest as any) || {}
 
@@ -351,8 +428,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
     }
 
-    // If payment successful and subscription not yet activated, try subscription activation
-    if (mappedStatus === PaymentTransactionStatus.SUCCESS && !transaction.subscriptionId) {
+    // If payment successful, run canonical subscription activation.
+    // G2-D.4: the engine enforces coverage + the atomic single-activation
+    // claim internally — no reliance on this stale transaction snapshot's
+    // subscriptionId. Insufficient coverage → logged, no subscription, no
+    // commission (accrual gate below stays closed).
+    let activatedSubscriptionId: string | null = null
+    if (mappedStatus === PaymentTransactionStatus.SUCCESS) {
       const planId = rawRequest?.planId
       const billingCycle = rawRequest?.billingCycle || BillingCycle.MONTHLY
 
@@ -367,17 +449,39 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         })
 
         if (activationResult.success) {
-          console.log('[InTouch Webhook] Subscription activated:', activationResult.subscription?.id)
-          await logBillingEvent({
-            businessId: transaction.businessId,
-            subscriptionId: activationResult.subscription?.id,
-            paymentTransactionId: transaction.id,
-            eventType: BillingEventType.SUBSCRIPTION_ACTIVATED,
-            metadata: { planId, billingCycle },
-          })
+          activatedSubscriptionId = activationResult.subscription?.id ?? null
+          // D.5: on renewal the engine already emitted SUBSCRIPTION_RENEWED.
+          if (!activationResult.alreadyActivated && !(activationResult as any).renewed) {
+            console.log('[InTouch Webhook] Subscription activated:', activatedSubscriptionId)
+            await logBillingEvent({
+              businessId: transaction.businessId,
+              subscriptionId: activationResult.subscription?.id,
+              paymentTransactionId: transaction.id,
+              eventType: BillingEventType.SUBSCRIPTION_ACTIVATED,
+              metadata: { planId, billingCycle },
+            })
+          }
         } else {
           console.error('[InTouch Webhook] Subscription activation failed:', activationResult.error)
         }
+      }
+    }
+
+    // Commission accrual (G2-D.2): money follows the activated
+    // subscription. Only fires on SUCCESS with a resolved subscriptionId.
+    // CommissionAccrualService is idempotent — DB unique constraints make
+    // replays/races safe — and failures never fail the payment path.
+    if (
+      mappedStatus === PaymentTransactionStatus.SUCCESS &&
+      (transaction.subscriptionId || activatedSubscriptionId)
+    ) {
+      try {
+        const accrual = await CommissionAccrualService.accrueForPayment(transaction.id)
+        if (accrual.eligible && accrual.accrued.length > 0) {
+          console.log('[InTouch Webhook] Commissions accrued:', accrual.accrued)
+        }
+      } catch (accrualError) {
+        console.error('[InTouch Webhook] Commission accrual failed:', accrualError)
       }
     }
 
@@ -390,8 +494,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           ? 'PENDING'
           : mappedStatus === PaymentTransactionStatus.CANCELLED
           ? 'CANCELLED'
-          : mappedStatus === PaymentTransactionStatus.REFUNDED
-          ? 'REFUNDED'
           : 'FAILED'
 
       await prisma.marketplaceOrder.update({

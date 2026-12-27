@@ -50,6 +50,7 @@ const mockPrisma = {
     findUnique: jest.fn(),
     create: jest.fn(),
     update: jest.fn(),
+    updateMany: jest.fn(),
   },
   tableSessionInvite: { findUnique: jest.fn() },
   diningSessionSlip: {},
@@ -236,6 +237,8 @@ describe('P1-A /api/checkout/tap-and-leave authorization', () => {
     mockPrisma.paymentTransaction.create.mockResolvedValue({ id: 'pay-1' })
     ;(InTouchService.requestPayment as jest.Mock).mockResolvedValue({ responsecode: '01', transactionid: 'tx-1' })
     mockPrisma.paymentTransaction.update.mockResolvedValue({})
+    // Stage 10c / R10-04: initiation-response writes are CAS updateMany.
+    mockPrisma.paymentTransaction.updateMany.mockResolvedValue({ count: 1 })
 
     const { req, res } = reqRes({ method: 'POST', body: { sessionId: SESSION_ID, phone: '0788123456', tempId: TEMP_ID } })
     await tapLeaveHandler(req, res)
@@ -250,6 +253,7 @@ describe('P1-A /api/checkout/tap-and-leave authorization', () => {
     mockPrisma.business.findUnique.mockResolvedValue({ currency: 'RWF' })
     mockPrisma.paymentTransaction.create.mockResolvedValue({ id: 'pay-1' })
     ;(InTouchService.requestPayment as jest.Mock).mockResolvedValue({ responsecode: '01', transactionid: 'tx-1' })
+    mockPrisma.paymentTransaction.updateMany.mockResolvedValue({ count: 1 })
 
     const { req, res } = reqRes({ method: 'POST', body: { sessionId: SESSION_ID, phone: '0788123456', seatSessionToken: 'seat-tok' } })
     await tapLeaveHandler(req, res)
@@ -263,6 +267,7 @@ describe('P1-A /api/checkout/tap-and-leave authorization', () => {
     mockPrisma.business.findUnique.mockResolvedValue({ currency: 'RWF' })
     mockPrisma.paymentTransaction.create.mockResolvedValue({ id: 'pay-1' })
     ;(InTouchService.requestPayment as jest.Mock).mockResolvedValue({ responsecode: '01', transactionid: 'tx-1' })
+    mockPrisma.paymentTransaction.updateMany.mockResolvedValue({ count: 1 })
 
     const ok = reqRes({ method: 'POST', body: { sessionId: SESSION_ID, phone: '0788123456' } })
     await tapLeaveHandler(ok.req, ok.res)
@@ -313,6 +318,8 @@ describe('P1-B /api/checkout/tap-and-leave/status/[id] authorization', () => {
     mockPrisma.paymentTransaction.findUnique.mockResolvedValue(payment)
     ;(InTouchService.getPaymentStatus as jest.Mock).mockResolvedValue({ responsecode: '1000' })
     ;(DiningSessionSlipService.getSlipById as jest.Mock).mockResolvedValue({ status: 'checkout_completed', slipNumber: 'S1' })
+    // Stage 10c / R10-06: the poll write is a CAS updateMany.
+    mockPrisma.paymentTransaction.updateMany.mockResolvedValue({ count: 1 })
     const { req, res } = reqRes({ method: 'GET', query: { id: 'pay-1', tempId: TEMP_ID } })
     await tapLeaveStatusHandler(req, res)
     expect(res.statusCode).toBe(200)
@@ -587,6 +594,8 @@ describe('P1-E /api/marketplace/orders/pay ownership', () => {
     mockPrisma.user.findUnique.mockResolvedValue({ businessId: null })
     mockPrisma.paymentTransaction.create.mockResolvedValue({ id: 'pt-1' })
     mockPrisma.paymentTransaction.update.mockResolvedValue({})
+    // Stage 10c / R10-04: the initiation-response write is a CAS updateMany.
+    mockPrisma.paymentTransaction.updateMany.mockResolvedValue({ count: 1 })
     mockPrisma.marketplaceOrder.update.mockResolvedValue({})
     mockCreatePayment.mockResolvedValue({ success: true, providerReference: 'ref-1', paymentUrl: 'https://pay' })
 

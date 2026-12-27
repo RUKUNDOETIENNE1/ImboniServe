@@ -2,7 +2,6 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { requirePermission } from '@/lib/middleware/permission.middleware'
 import { SalesService } from '@/lib/services/sales.service'
 import { createSaleSchema, salesQuerySchema } from '@/lib/validations/sales.schema'
-import { calculateConvenienceFee } from '@/lib/pricing/fee-calculator'
 import { formatEBMReceipt, generateEBMReceiptText, generateEBMJSON } from '@/lib/pricing/ebm-formatter'
 import type { PaymentMethod } from '@/lib/pricing/fee-config'
 import { getServerSession } from 'next-auth/next'
@@ -101,12 +100,19 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       }))
 
       const subtotalRWF = orderItems.reduce((sum: number, it: any) => sum + (it.price * it.quantity), 0)
-      const feeCalc = calculateConvenienceFee(
-        subtotalRWF,
-        input.paymentMethod as unknown as PaymentMethod,
-        true,
-        0
-      )
+      // PD-01: staff sales are settled by manual confirmation — no Digital
+      // Payment Convenience Fee is ever charged on this path, so the
+      // customer receipt must not display one. The fee exists only on an
+      // actual digital payment rail transaction.
+      const feeCalc = {
+        subtotal: subtotalRWF,
+        convenienceFee: 0,
+        convenienceFeeVAT: 0,
+        total: subtotalRWF,
+        paymentMethod: input.paymentMethod as unknown as PaymentMethod,
+        feeApplied: false,
+        breakdown: { subtotal: subtotalRWF, convenienceFee: 0, vat: 0, total: subtotalRWF },
+      }
 
       const ebmReceipt = formatEBMReceipt(orderItems, feeCalc, currency, taxRate)
       const ebmText = generateEBMReceiptText(ebmReceipt, 'en')

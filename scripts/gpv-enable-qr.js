@@ -1,3 +1,4 @@
+require('./safety/require-safe-db.js') // G2-A db-safety-guard: fail closed on non-disposable DB target
 const { PrismaClient } = require('@prisma/client');
 const p = new PrismaClient();
 async function main() {

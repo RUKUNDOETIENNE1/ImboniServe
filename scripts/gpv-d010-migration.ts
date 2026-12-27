@@ -1,3 +1,4 @@
+import './safety/require-confirmed-db' // G2-A db-safety-guard: fail closed on non-disposable DB target
 /**
  * GPV-D010: Data Migration for Pre-Existing Paid Orders
  *

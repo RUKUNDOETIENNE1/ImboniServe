@@ -59,6 +59,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(409).json({ error: 'Order already paid' })
     }
 
+    // R8.1 / Option A: a fully refunded order is permanently closed — a new
+    // purchase requires a new order. Never reopen or re-pay it.
+    if (order.paymentStatus === 'REFUNDED') {
+      return res.status(409).json({
+        error: 'This order has been refunded and is permanently closed. Please create a new order to make another purchase.',
+        code: 'ORDER_REFUNDED_CLOSED'
+      })
+    }
+
     // Validate payment method matches provider
     const expectedMethod = provider === 'MTN' ? 'MTN_MOBILE_MONEY' : 'AIRTEL_MONEY'
     if (order.paymentMethod !== expectedMethod) {
@@ -75,8 +84,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     // An active initiation must not be duplicated — a FAILED/CANCELLED
-    // transaction may be safely retried.
-    if (paymentTx.status === 'PROCESSING' || paymentTx.status === 'SUCCESS') {
+    // transaction may be safely retried. R8.1: REFUNDED is terminal.
+    if (paymentTx.status === 'PROCESSING' || paymentTx.status === 'SUCCESS' || paymentTx.status === 'REFUNDED') {
       return res.status(409).json({
         error: 'A payment is already in progress for this order',
         transactionId: paymentTx.transactionId,
@@ -122,9 +131,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       })
     }
 
-    // Update payment transaction with MoMo details
-    await prisma.paymentTransaction.update({
-      where: { id: paymentTx.id },
+    // Update payment transaction with MoMo details — CAS restricted to the
+    // retryable set: a concurrent initiation that already moved the tx to
+    // PROCESSING (or a terminal SUCCESS/REFUNDED) cannot be overwritten.
+    const txClaim = await prisma.paymentTransaction.updateMany({
+      where: { id: paymentTx.id, status: { in: ['PENDING', 'FAILED', 'CANCELLED'] } },
       data: {
         transactionId: result.transactionId!,
         referenceId: result.reference!,
@@ -136,19 +147,41 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         }
       }
     })
+    if (txClaim.count === 0) {
+      // The provider push is already in flight — the customer can still
+      // approve it. Make the orphan observable.
+      console.error('[MoMo Initiate] CAS claim lost after provider call — in-flight push may be untracked:', {
+        paymentTxId: paymentTx.id,
+        orderId: order.id,
+      })
+      return res.status(409).json({
+        error: 'Payment transaction reached a terminal state — initiation aborted',
+        code: 'PAYMENT_TERMINAL'
+      })
+    }
     await ensurePaymentLedgerEvent(paymentTx.id, 'PROCESSING', {
       source: 'payments/momo/initiate',
       provider,
     })
 
-    // Update sale with reference
-    await prisma.sale.update({
-      where: { id: order.id },
+    // Update sale with reference — same terminal-state guard.
+    const saleClaim = await prisma.sale.updateMany({
+      where: { id: order.id, paymentStatus: { notIn: ['COMPLETED', 'PAID', 'REFUNDED'] } },
       data: {
         paymentReference: result.reference,
         paymentStatus: 'INITIATED'
       }
     })
+    if (saleClaim.count === 0) {
+      console.error('[MoMo Initiate] Sale CAS claim lost after provider call — in-flight push may be untracked:', {
+        paymentTxId: paymentTx.id,
+        orderId: order.id,
+      })
+      return res.status(409).json({
+        error: 'Order reached a terminal payment state — initiation aborted',
+        code: 'ORDER_TERMINAL'
+      })
+    }
 
     // Log success
     await AuditLogService.log({

@@ -67,7 +67,7 @@ export default function PrivacyPolicy() {
                 We do not sell your personal information. We may share your data with:
               </p>
               <ul className="list-disc list-inside text-gray-700 space-y-2 ml-4">
-                <li><strong>Service Providers:</strong> Payment processors (IremboPay), cloud hosting (AWS), analytics tools</li>
+                <li><strong>Service Providers:</strong> Payment processors (InTouch), cloud hosting (AWS), analytics tools</li>
                 <li><strong>Business Partners:</strong> Hospitality businesses and suppliers you transact with</li>
                 <li><strong>Legal Authorities:</strong> When required by law or to protect our rights</li>
                 <li><strong>Business Transfers:</strong> In case of merger, acquisition, or asset sale</li>
@@ -193,7 +193,7 @@ export default function PrivacyPolicy() {
               <h2 className="text-2xl font-semibold text-imboni-blue mb-3">3. Partage et divulgation</h2>
               <p className="text-gray-700 mb-3">Nous ne vendons pas vos données personnelles. Nous pouvons partager vos données avec :</p>
               <ul className="list-disc list-inside text-gray-700 space-y-2 ml-4">
-                <li><strong>Fournisseurs de services :</strong> Processeurs de paiement (IremboPay), hébergement cloud (AWS), outils d'analyse</li>
+                <li><strong>Fournisseurs de services :</strong> Processeurs de paiement (InTouch), hébergement cloud (AWS), outils d'analyse</li>
                 <li><strong>Partenaires commerciaux :</strong> Entreprises d'hospitalité et fournisseurs avec lesquels vous transigez</li>
                 <li><strong>Autorités :</strong> Lorsque la loi l'exige ou pour protéger nos droits</li>
                 <li><strong>Transferts d'entreprise :</strong> En cas de fusion, acquisition ou cession d'actifs</li>
@@ -315,7 +315,7 @@ export default function PrivacyPolicy() {
                 Ntidugurisha amakuru yawe bwite. Dushobora gusangira amakuru yawe na:
               </p>
               <ul className="list-disc list-inside text-gray-700 space-y-2 ml-4">
-                <li><strong>Abatanga Serivisi:</strong> IremboPay, AWS, analytics</li>
+                <li><strong>Abatanga Serivisi:</strong> InTouch, AWS, analytics</li>
                 <li><strong>Abafatanyabikorwa:</strong> Resitora n'abagurisha ucuruza</li>
                 <li><strong>Abategetsi:</strong> Iyo amategeko abisaba</li>
                 <li><strong>Mu Bucuruzi:</strong> Mu gihe cyo guhuriza ubucuruzi</li>

@@ -1,3 +1,4 @@
+import '../../scripts/safety/require-safe-db' // G2-A db-safety-guard: fail closed on non-disposable DB target
 /**
  * Phase 2: Updated Plan Seeds with New Feature Limits
  * Run after migration to populate plan feature limits

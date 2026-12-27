@@ -1,10 +1,12 @@
 import { prisma } from '@/lib/prisma'
+import type { PaymentTransaction } from '@prisma/client'
 import { DiningSessionSlipService } from '@/lib/services/dining-session-slip.service'
 import { PaymentCompletionService } from '@/lib/services/payment-completion.service'
 import { createTipForSale } from '@/lib/services/digital-tipping.service'
 import { InTouchService } from '@/lib/services/intouch.service'
 import { logger } from '@/lib/logger'
 import { ensurePaymentLedgerEvent } from '@/lib/services/payment-ledger-events.service'
+import { casTransactionStatus } from '@/lib/services/payment-status-cas.service'
 
 export type FinalizeSource = 'webhook' | 'poll' | 'cron' | 'sweeper'
 
@@ -27,27 +29,69 @@ export class TapLeaveFinalizationService {
     const rawReq: any = payment.rawRequest || {}
     const rawStatus: any = payment.rawStatus || {}
 
-    // Best-effort lock/idempotency: mark finalizedAt once in rawStatus
     if (rawStatus.finalizedAt) {
       try { logger.info('[Tap&Leave Finalize] already finalized', { paymentId }) } catch {}
       return { alreadyFinalized: true }
     }
 
+    // Stage 10c / R10-06: atomic finalization claim. The previous
+    // read-check-then-blind-update let two concurrent finalizers (webhook +
+    // poll + cron + sweeper) both pass the check and both run every
+    // downstream effect (duplicate checkout events, duplicate TipChoice).
+    // The marker is now set by a single conditional UPDATE whose predicate
+    // (status still SUCCESS, no finalizedAt) is evaluated under the row
+    // lock — exactly one caller wins; every other caller observes zero rows.
     const nowIso = new Date().toISOString()
-    await prisma.paymentTransaction.update({
-      where: { id: payment.id },
-      data: { rawStatus: { ...rawStatus, finalizedAt: nowIso, finalizedSource: source } as any },
-    })
+    const claimed = await prisma.$executeRaw`
+      UPDATE "PaymentTransaction"
+      SET "rawStatus" = (CASE WHEN jsonb_typeof("rawStatus") = 'object' THEN "rawStatus" ELSE '{}'::jsonb END)
+            || jsonb_build_object('finalizedAt', ${nowIso}::text, 'finalizedSource', ${source}::text),
+          "updatedAt" = NOW()
+      WHERE "id" = ${payment.id}
+        AND "status" = 'SUCCESS'
+        AND (jsonb_typeof("rawStatus") IS DISTINCT FROM 'object' OR "rawStatus"->>'finalizedAt' IS NULL)`
+    if (claimed === 0) {
+      try { logger.info('[Tap&Leave Finalize] claim lost — already finalized or no longer SUCCESS', { paymentId, source }) } catch {}
+      return { alreadyFinalized: true }
+    }
 
     const sessionId: string | undefined = rawReq.sessionId
     const slipId: string | undefined = rawReq.slipId
     if (!sessionId || !slipId) return { alreadyFinalized: false }
 
+    try {
+      return await TapLeaveFinalizationService.applyFinalization(payment, sessionId, slipId, source, startedAt)
+    } catch (err) {
+      // Release OUR claim (token = nowIso) so the sweeper/next trigger can
+      // retry; every downstream step is idempotent. A genuine failure still
+      // propagates to the caller.
+      await prisma.$executeRaw`
+        UPDATE "PaymentTransaction"
+        SET "rawStatus" = "rawStatus" - 'finalizedAt' - 'finalizedSource', "updatedAt" = NOW()
+        WHERE "id" = ${payment.id}
+          AND jsonb_typeof("rawStatus") = 'object'
+          AND "rawStatus"->>'finalizedAt' = ${nowIso}::text`.catch((releaseErr: unknown) => {
+        try { logger.error('[Tap&Leave Finalize] failed to release claim', { paymentId, err: String(releaseErr) }) } catch {}
+      })
+      throw err
+    }
+  }
+
+  /** Idempotent downstream finalization effects; runs only for the claim winner. */
+  private static async applyFinalization(
+    payment: PaymentTransaction,
+    sessionId: string,
+    slipId: string,
+    source: FinalizeSource,
+    startedAt: number,
+  ): Promise<{ alreadyFinalized?: boolean }> {
+    const paymentId = payment.id
     // Mark slip paid (idempotent inside service)
     await DiningSessionSlipService.markPaymentConfirmed(slipId, payment.id)
 
     // Update all orders as paid (idempotent)
-    await prisma.sale.updateMany({ where: { tableSessionId: sessionId }, data: { paymentStatus: 'PAID' as any, isPaid: true } })
+    // R7.1: never resurrect REFUNDED/PAID/COMPLETED session sales.
+    await prisma.sale.updateMany({ where: { tableSessionId: sessionId, paymentStatus: { notIn: ['PAID', 'REFUNDED', 'COMPLETED'] as any } }, data: { paymentStatus: 'PAID' as any, isPaid: true } })
 
     // Get slip & orders
     const slip = await DiningSessionSlipService.getSlipById(slipId)
@@ -107,18 +151,25 @@ export class TapLeaveFinalizationService {
     // Close session (idempotent)
     await DiningSessionSlipService.closeSession(slipId)
 
-    // Mark payment finalized (rawStatus already updated above)
-    await prisma.checkoutEvent.create({
-      data: {
-        sessionId,
-        slipId,
-        businessId: payment.businessId,
-        eventType: 'checkout_completed',
-        eventStatus: 'success',
-        paymentId: payment.id,
-        metadata: { finalized_source: source },
-      },
+    // Mark payment finalized (rawStatus already updated above). Guarded so a
+    // retry after a partial failure cannot record a second logical event.
+    const existingEvent = await prisma.checkoutEvent.findFirst({
+      where: { paymentId: payment.id, eventType: 'checkout_completed' },
+      select: { id: true },
     })
+    if (!existingEvent) {
+      await prisma.checkoutEvent.create({
+        data: {
+          sessionId,
+          slipId,
+          businessId: payment.businessId,
+          eventType: 'checkout_completed',
+          eventStatus: 'success',
+          paymentId: payment.id,
+          metadata: { finalized_source: source },
+        },
+      })
+    }
 
     try { logger.info('[Tap&Leave Finalize] success', { paymentId, source, msDuration: Date.now() - startedAt }) } catch {}
     return { alreadyFinalized: false }
@@ -183,37 +234,49 @@ export class TapLeaveFinalizationService {
         const isSuccess = InTouchService.isSuccess(status.responsecode)
         const isPending = InTouchService.isPending(status.responsecode)
 
+        // Stage 10c / R10-06: every transition is a CAS from PENDING — the
+        // state this decision was read in. A webhook/poll that committed
+        // SUCCESS while the provider status call was in flight wins; the
+        // stale FAILED/timeout write then matches zero rows and none of its
+        // downstream effects (ledger event, slip failure) run.
         if (isSuccess) {
-          await prisma.paymentTransaction.update({
-            where: { id: p.id },
-            data: { status: 'SUCCESS' as any, paidAt: new Date(), rawStatus: { ...(p.rawStatus as any), reconciled: status } },
+          const won = await casTransactionStatus(p.id, ['PENDING'], {
+            status: 'SUCCESS' as any, paidAt: new Date(), rawStatus: { ...(p.rawStatus as any), reconciled: status } as any,
           })
-          await ensurePaymentLedgerEvent(p.id, 'SUCCESS', { source: 'tap-leave/reconciler', responsecode: status.responsecode })
-          await TapLeaveFinalizationService.finalize(p.id, 'cron')
-          resolved++
+          if (won.applied) {
+            await ensurePaymentLedgerEvent(p.id, 'SUCCESS', { source: 'tap-leave/reconciler', responsecode: status.responsecode })
+            await TapLeaveFinalizationService.finalize(p.id, 'cron')
+            resolved++
+          } else if (won.current === 'SUCCESS') {
+            // Another path already recorded SUCCESS — finalize is idempotent
+            // and recovers a finalization that path may not have completed.
+            await TapLeaveFinalizationService.finalize(p.id, 'cron')
+          }
           continue
         }
 
         if (!isPending) {
-          await prisma.paymentTransaction.update({
-            where: { id: p.id },
-            data: { status: 'FAILED' as any, rawStatus: { ...(p.rawStatus as any), reconciled: status } },
+          const won = await casTransactionStatus(p.id, ['PENDING'], {
+            status: 'FAILED' as any, rawStatus: { ...(p.rawStatus as any), reconciled: status } as any,
           })
-          await ensurePaymentLedgerEvent(p.id, 'FAILED', { source: 'tap-leave/reconciler', responsecode: status.responsecode })
-          await DiningSessionSlipService.markPaymentFailed(slipId, p.id, InTouchService.getErrorMessage(status.responsecode))
-          failed++
+          if (won.applied) {
+            await ensurePaymentLedgerEvent(p.id, 'FAILED', { source: 'tap-leave/reconciler', responsecode: status.responsecode })
+            await DiningSessionSlipService.markPaymentFailed(slipId, p.id, InTouchService.getErrorMessage(status.responsecode))
+            failed++
+          }
           continue
         }
 
         const ageMs = now.getTime() - new Date(p.createdAt).getTime()
         if (ageMs > 20 * 60 * 1000) {
-          await prisma.paymentTransaction.update({
-            where: { id: p.id },
-            data: { status: 'FAILED' as any, rawStatus: { ...(p.rawStatus as any), timeout: true } },
+          const won = await casTransactionStatus(p.id, ['PENDING'], {
+            status: 'FAILED' as any, rawStatus: { ...(p.rawStatus as any), timeout: true } as any,
           })
-          await ensurePaymentLedgerEvent(p.id, 'FAILED', { source: 'tap-leave/reconciler', timeout: true })
-          await DiningSessionSlipService.markPaymentFailed(slipId, p.id, 'Payment timeout (reconciler)')
-          timedOut++
+          if (won.applied) {
+            await ensurePaymentLedgerEvent(p.id, 'FAILED', { source: 'tap-leave/reconciler', timeout: true })
+            await DiningSessionSlipService.markPaymentFailed(slipId, p.id, 'Payment timeout (reconciler)')
+            timedOut++
+          }
         }
       } catch (err) {
         logger.error('[Tap&Leave Reconciler] error', { paymentId: p.id, error: String(err) })

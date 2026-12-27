@@ -7,6 +7,7 @@ import { IremboPayService } from '@/lib/services/irembopay.service'
 import { successResponse, errorResponse } from '@/lib/api/response-helpers'
 import { withErrorHandler } from '@/lib/middleware/error-handler.middleware'
 import { ensurePaymentLedgerEvent } from '@/lib/services/payment-ledger-events.service'
+import { casTransactionStatus, initiationClosed } from '@/lib/services/payment-status-cas.service'
 import { requiresFeature } from '@/lib/middleware/withFeatureCheck'
 
 async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
@@ -98,26 +99,38 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
       callbackUrl: `${process.env.NEXTAUTH_URL}/api/webhooks/intouch`,
     })
 
-    await prisma.paymentTransaction.update({
-      where: { id: payment.id },
-      data: {
-        rawCallback: intouchResponse as any,
-        status: InTouchService.isSuccess(intouchResponse.responsecode)
-          ? 'SUCCESS'
-          : InTouchService.isPending(intouchResponse.responsecode)
-          ? 'PENDING'
-          : 'FAILED',
-        paidAt: InTouchService.isSuccess(intouchResponse.responsecode) ? new Date() : null,
-      },
+    // Stage 10c / R10-04: the initiation response may only be persisted
+    // while the deposit transaction is still PENDING — a webhook that
+    // already confirmed (or refunded) it is authoritative.
+    const initiated = await casTransactionStatus(payment.id, ['PENDING'], {
+      rawCallback: intouchResponse as any,
+      status: InTouchService.isSuccess(intouchResponse.responsecode)
+        ? 'SUCCESS'
+        : InTouchService.isPending(intouchResponse.responsecode)
+        ? 'PENDING'
+        : 'FAILED',
+      paidAt: InTouchService.isSuccess(intouchResponse.responsecode) ? new Date() : null,
     })
-    await ensurePaymentLedgerEvent(payment.id, undefined, {
-      source: 'reservations/deposit/initiate',
-      reservationId: reservation.id,
-      responsecode: intouchResponse.responsecode,
-    })
+    if (initiated.applied) {
+      await ensurePaymentLedgerEvent(payment.id, undefined, {
+        source: 'reservations/deposit/initiate',
+        reservationId: reservation.id,
+        responsecode: intouchResponse.responsecode,
+      })
+    } else {
+      console.warn('[Reservation Deposit] Initiation response discarded — transaction already advanced:', {
+        paymentId: payment.id,
+        currentStatus: initiated.current,
+      })
+      if (initiationClosed(initiated)) {
+        return res.status(409).json(errorResponse('Payment transaction reached a terminal state', { code: 'PAYMENT_TERMINAL', paymentId: payment.id }))
+      }
+    }
 
     return res.status(200).json(successResponse({
-      status: InTouchService.isPending(intouchResponse.responsecode) ? 'pending' : 'success',
+      status: (initiated.applied
+        ? InTouchService.isPending(intouchResponse.responsecode)
+        : initiated.current !== 'SUCCESS') ? 'pending' : 'success',
       paymentId: payment.id,
       reservationId: reservation.id,
       amountCents,

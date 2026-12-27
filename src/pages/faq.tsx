@@ -86,10 +86,10 @@ export default function FAQ() {
       answerRW: "Wishyure mu mafaranga (cash). Amafaranga ya serivisi akoreshwa gusa ku kwishyura hakoreshejwe ikarita na mobile money. Iyo wishyuye mu mafaranga, wishyura ibiciro byanditse ku menyu nta mafaranga ya serivisi yongera."
     },
     {
-      question: "What is the minimum and maximum convenience fee?",
-      questionRW: "Ni ayahe mafaranga make n'ayahe manini ya serivisi?",
-      answer: "The minimum convenience fee is RWF 100 for small orders, and the maximum is RWF 3,500. This means you will never pay more than RWF 3,500 in convenience fees, no matter how large your order is.",
-      answerRW: "Amafaranga make ya serivisi ni RWF 100 ku byo wateye bito, naho manini ni RWF 3,500. Ibi bivuze ko utazishyura kuruta RWF 3,500 mu mafaranga ya serivisi, uko ibyo wateye byaba binini."
+      question: "How is the convenience fee calculated?",
+      questionRW: "Amafaranga ya serivisi abarwa gute?",
+      answer: "The convenience fee is exactly 5% of your order amount — no minimum or maximum. For example, an order of RWF 2,000 carries a RWF 100 fee, and an order of RWF 100,000 carries a RWF 5,000 fee.",
+      answerRW: "Amafaranga ya serivisi ni 5% gusa y'ibyo wateye — nta mafaranga make cyangwa menshi ategetswe. Urugero: itegeko rya RWF 2,000 rishyura RWF 100, naho irya RWF 100,000 rishyura RWF 5,000."
     },
     {
       question: "Are tips included in the fee calculation?",

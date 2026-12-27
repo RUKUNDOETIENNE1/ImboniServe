@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { getServerSession } from 'next-auth/next'
 import { authOptions } from '@/pages/api/auth/[...nextauth]'
 import { prisma } from '@/lib/prisma'
+import { createOrder as engineCreateOrder } from '@/lib/order-engine'
 import { realtimeService } from '@/lib/realtime'
 import {
   checkFeatureAccess,
@@ -50,9 +51,20 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
             plan: { select: { code: true } },
             trialEndDate: true,
             subscriptions: {
-              orderBy: { createdAt: 'desc' as const },
-              take: 1,
-              select: { status: true, endDate: true }
+              orderBy: { endDate: 'desc' as const },
+              take: 5,
+              select: { status: true, startDate: true, endDate: true }
+            },
+            entitlementGrants: {
+              where: { revokedAt: null },
+              orderBy: { endDate: 'desc' as const },
+              take: 5,
+              select: {
+                type: true,
+                startDate: true,
+                endDate: true,
+                plan: { select: { code: true } }
+              }
             }
           }
         },
@@ -78,12 +90,26 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
     // Commercial gate evaluated against the parent order's business plan.
     // This replaces the outer requiresFeature() wrapper, which demanded a
     // staff session and made the customer token path unreachable (401).
-    const latestSub = parentOrder.business.subscriptions?.[0]
+    const subs = parentOrder.business.subscriptions ?? []
+    const now = new Date()
+    const currentSub = subs.find(
+      s => s.endDate && now < new Date(s.endDate) &&
+        (s.status === 'ACTIVE' || s.status === 'CANCELLED' || s.status === 'TRIAL' || s.status === 'GRACE_PERIOD')
+    ) ?? subs[0] ?? null
     const commercialContext = createCommercialContext({
       planCode: parentOrder.business.plan?.code as any,
-      subscriptionStatus: (latestSub?.status as AppSubscriptionStatus) || 'ACTIVE',
+      subscriptionStatus: (currentSub?.status as AppSubscriptionStatus) ?? 'NONE',
       trialEndDate: parentOrder.business.trialEndDate,
-      subscriptionEndDate: latestSub?.endDate,
+      subscriptionStartDate: currentSub?.startDate ?? null,
+      subscriptionEndDate: currentSub?.endDate ?? null,
+      entitlementGrants: (parentOrder.business.entitlementGrants ?? [])
+        .filter(g => g.plan != null)
+        .map(g => ({
+          type: g.type as 'TRIAL' | 'COMPLIMENTARY',
+          planCode: g.plan!.code as any,
+          startDate: g.startDate,
+          endDate: g.endDate
+        })),
       isAdmin: false
     })
     const policyCheck = checkFeatureAccess(commercialContext, 'hasOrders')
@@ -110,70 +136,27 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
       if (!authz) return
     }
 
-    // Calculate total for addon items
-    let totalAmountCents = 0
-    const saleItems: Array<{ menuItemId: string; quantity: number; unitPriceCents: number; totalPriceCents: number }> = []
-
-    for (const item of items) {
-      const menuItem = await prisma.menuItem.findUnique({
-        where: { id: item.menuItemId },
-        select: { 
-          id: true, 
-          name: true, 
-          priceCents: true,
-          businessId: true
-        }
-      })
-
-      if (!menuItem) {
-        return res.status(404).json({ error: `Menu item ${item.menuItemId} not found` })
-      }
-
-      if (menuItem.businessId !== parentOrder.businessId) {
-        return res.status(403).json({ error: 'Menu item does not belong to this business' })
-      }
-
-      const quantity = item.quantity || 1
-      const itemTotal = menuItem.priceCents * quantity
-
-      totalAmountCents += itemTotal
-
-      saleItems.push({
-        menuItemId: menuItem.id,
-        quantity,
-        unitPriceCents: menuItem.priceCents,
-        totalPriceCents: itemTotal,
-      })
-    }
-
-    // Create addon order
-    const addonOrder = await prisma.sale.create({
-      data: {
-        businessId: parentOrder.businessId,
-        userId: parentOrder.userId,
-        tableId: parentOrder.tableId,
-        tableSessionId: sessionId || parentOrder.tableSessionId,
-        participantId: participantId || parentOrder.participantId,
-        orderNumber: `ADD-${parentOrder.orderNumber}-${Date.now()}`,
-        totalAmountCents: totalAmountCents,
-        paymentMethod: parentOrder.paymentMethod,
-        paymentStatus: 'PENDING',
-        isPaid: false,
-        status: parentOrder.status,
-        orderSource: parentOrder.orderSource,
-        // Add-on specific fields
+    // Canonical Order Engine (G2-C): basket economics + Sale/SaleItem
+    // persistence. Add-on linkage and session semantics stay with this route.
+    const { sale: addonOrder } = await engineCreateOrder({
+      businessId: parentOrder.businessId,
+      items: items.map((item: any) => ({
+        menuItemId: item.menuItemId,
+        quantity: item.quantity || 1,
+      })),
+      orderSource: parentOrder.orderSource,
+      userId: parentOrder.userId,
+      paymentMethod: parentOrder.paymentMethod,
+      status: parentOrder.status,
+      tableId: parentOrder.tableId ?? undefined,
+      tableSessionId: (sessionId || parentOrder.tableSessionId) ?? undefined,
+      participantId: (participantId || parentOrder.participantId) ?? undefined,
+      orderNumber: `ADD-${parentOrder.orderNumber}-${Date.now()}`,
+      notes: note || 'Additional items added to order',
+      extraData: {
         isAddon: true,
         parentOrderId,
         addedAt: new Date(),
-        notes: note || 'Additional items added to order',
-        items: {
-          create: saleItems.map((item) => ({
-            menuItemId: item.menuItemId,
-            quantity: item.quantity,
-            unitPriceCents: item.unitPriceCents,
-            totalPriceCents: item.totalPriceCents,
-          })),
-        }
       },
       include: {
         items: {
@@ -191,8 +174,18 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
             number: true
           }
         }
-      }
+      },
+    }).catch((err: any) => {
+      // Preserve route-level error semantics for bad items (not found or
+      // belonging to another business).
+      res.status(404).json({ error: String(err?.message || 'Menu items not found') })
+      return { sale: null }
     })
+
+    if (!addonOrder) return
+
+    const totalAmountCents = addonOrder.totalAmountCents
+    const saleItems = addonOrder.items
 
     // Route addon items to stations via the canonical dispatch service.
     // Previously addon orders only emitted a business-wide realtime event —

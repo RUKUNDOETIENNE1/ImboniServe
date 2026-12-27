@@ -19,8 +19,9 @@ import { NotificationService } from './notification.service'
 import { AuditLogService } from './audit-log.service'
 import { logBillingEvent } from './billing-ledger.service'
 import { KitchenDispatchService } from './kitchen-dispatch.service'
+import { TicketEventService } from './ticket-event.service'
 import { broadcast } from '@/lib/realtime'
-import { BillingEventType, PaymentTransactionStatus } from '@prisma/client'
+import { BillingEventType, PaymentTransactionStatus, TicketEventType } from '@prisma/client'
 import { SettlementIntelligenceService } from '@/lib/settlement'
 
 const log = logger.child({ service: 'payment-completion' })
@@ -47,6 +48,37 @@ export class PaymentCompletionService {
       source: options?.source,
     })
 
+    // 0. Underpayment guard: a linked payment transaction may only complete a
+    // Sale when its order-side coverage reaches the full sale total
+    // (orderAmountCents = pre-fee order amount on provider-initiated payments,
+    // otherwise amountCents). This is the same coverage rule the InTouch
+    // webhook enforces — applied here so every provider path shares it.
+    // Staff attestation sources are exempt: a deposit transaction does not
+    // cover the full total, but staff confirm the balance was collected
+    // outside the linked transaction (e.g. deposit + cash balance).
+    const STAFF_ATTESTED_SOURCES = new Set(['manual-confirmation', 'sale-update', 'cash-sale'])
+    if (paymentTransactionId && !STAFF_ATTESTED_SOURCES.has(options?.source || '')) {
+      const [linkedTxn, saleRow] = await Promise.all([
+        prisma.paymentTransaction.findUnique({
+          where: { id: paymentTransactionId },
+          select: { amountCents: true, orderAmountCents: true },
+        }),
+        prisma.sale.findUnique({
+          where: { id: saleId },
+          select: { totalAmountCents: true },
+        }),
+      ])
+      if (linkedTxn && saleRow) {
+        const coveredCents = linkedTxn.orderAmountCents ?? linkedTxn.amountCents
+        if (coveredCents < saleRow.totalAmountCents) {
+          throw new Error(
+            `UNDERPAID: transaction ${paymentTransactionId} covers ${coveredCents} cents ` +
+              `but sale ${saleId} totals ${saleRow.totalAmountCents} cents — refusing to complete an underpaid sale`
+          )
+        }
+      }
+    }
+
     // 1. Atomic core: Sale → COMPLETED + PaymentTransaction → SUCCESS + Ledger entry
     // These three operations MUST be atomic. If the ledger entry fails, the sale
     // must NOT be marked COMPLETED — otherwise we have revenue without a ledger
@@ -60,8 +92,10 @@ export class PaymentCompletionService {
         // 1a. Update Sale → COMPLETED (idempotent via updateMany guard)
         // GPV-D010 FIX: Also set status='COMPLETED' so dashboard revenue queries
         // (which filter by status='COMPLETED') include paid orders.
+        // R7.1: REFUNDED is terminal — a stale/replayed SUCCESS must never
+        // resurrect a refunded sale back to COMPLETED.
         const saleUpdate = await tx.sale.updateMany({
-          where: { id: saleId, paymentStatus: { not: 'COMPLETED' } },
+          where: { id: saleId, paymentStatus: { notIn: ['COMPLETED', 'REFUNDED'] } },
           data: {
             status: 'COMPLETED',
             paymentStatus: 'COMPLETED',
@@ -95,9 +129,10 @@ export class PaymentCompletionService {
         effectiveTxnId = paymentTransactionId || saleRow.paymentTransactionId || null
 
         // 1c. Update PaymentTransaction → SUCCESS (idempotent via updateMany guard)
+        // R7.1: REFUNDED is terminal — never overwrite it with SUCCESS.
         if (effectiveTxnId) {
           await tx.paymentTransaction.updateMany({
-            where: { id: effectiveTxnId, status: { not: 'SUCCESS' } },
+            where: { id: effectiveTxnId, status: { notIn: ['SUCCESS', 'REFUNDED'] } },
             data: {
               status: 'SUCCESS',
               paidAt: new Date(),
@@ -172,6 +207,27 @@ export class PaymentCompletionService {
           } catch (e: any) {
             if (e?.code !== 'P2002') throw e
           }
+        }
+
+        // Canonical terminal event: the moment payment completes, the order
+        // reaches its completed terminal state. Written inside the atomic tx
+        // so the ledger transition is exactly-once (the updateMany guard
+        // above returns null on replay, so this only runs on the real
+        // transition). ORDER_COMPLETED is what the intelligence spine's
+        // completion/cancellation detectors consume — without it,
+        // completedOrders is permanently 0 in production.
+        try {
+          await TicketEventService.recordEventTx(tx as any, {
+            saleId,
+            eventType: 'ORDER_COMPLETED' as TicketEventType,
+            newState: 'COMPLETED',
+            idempotencyKey: `order-completed:${saleId}`,
+          })
+        } catch (eventError) {
+          log.warn('ORDER_COMPLETED TicketEvent write failed (non-fatal)', {
+            error: String(eventError),
+            saleId,
+          })
         }
 
         return saleRow
@@ -381,20 +437,26 @@ export class PaymentCompletionService {
     }
 
     // 9. Mark order token as used (if applicable)
+    // The token is bound to the sale via sale.orderTokenJti — consume only
+    // that token. The previous implementation consumed the latest unused
+    // token for the whole business, which could burn a different table's
+    // live QR session on an unrelated payment.
     try {
-      const orderToken = await prisma.orderToken.findFirst({
-        where: {
-          branchId: sale.businessId,
-          used: false,
-        },
-        orderBy: { createdAt: 'desc' },
-      })
-
-      if (orderToken) {
-        await prisma.orderToken.update({
-          where: { id: orderToken.id },
-          data: { used: true, usedAt: new Date() },
+      if (sale.orderTokenJti) {
+        const orderToken = await prisma.orderToken.findFirst({
+          where: {
+            jti: sale.orderTokenJti,
+            branchId: sale.businessId,
+            used: false,
+          },
         })
+
+        if (orderToken) {
+          await prisma.orderToken.update({
+            where: { id: orderToken.id },
+            data: { used: true, usedAt: new Date() },
+          })
+        }
       }
     } catch (error) {
       log.error('Failed to mark order token', { error: String(error), saleId })
@@ -423,23 +485,43 @@ export class PaymentCompletionService {
     })
 
     // 1. Update Sale → FAILED (idempotent)
-    await prisma.sale.updateMany({
-      where: { id: saleId, paymentStatus: { notIn: ['FAILED', 'CANCELLED', 'COMPLETED'] } },
+    // Stage 10b / R10-05: PAID is terminal for failure handling — a paid
+    // sale must never transition to FAILED through this path.
+    const saleClaim = await prisma.sale.updateMany({
+      where: { id: saleId, paymentStatus: { notIn: ['FAILED', 'CANCELLED', 'COMPLETED', 'PAID', 'REFUNDED'] } },
       data: {
         paymentStatus: 'FAILED',
         updatedAt: new Date(),
       },
     })
 
+
     // 2. Update PaymentTransaction → FAILED (idempotent)
+    let txClaimCount = 0
     if (paymentTransactionId) {
-      await prisma.paymentTransaction.updateMany({
-        where: { id: paymentTransactionId, status: { notIn: ['FAILED', 'SUCCESS', 'CANCELLED'] } },
+      const txClaim = await prisma.paymentTransaction.updateMany({
+        where: { id: paymentTransactionId, status: { notIn: ['FAILED', 'SUCCESS', 'CANCELLED', 'REFUNDED'] } },
         data: {
           status: 'FAILED',
           updatedAt: new Date(),
         },
       })
+      txClaimCount = txClaim.count
+    }
+
+    // Stage 10b / R10-05: a failure event may only be emitted when at least
+    // one conditional transition actually applied. When both updates match
+    // zero rows (already SUCCESS/REFUNDED/terminal), this is a stale or
+    // duplicate failure signal — emitting PAYMENT_FAILED here would create
+    // a contradictory ledger/audit record for a payment that succeeded.
+    if (saleClaim.count + txClaimCount === 0) {
+      log.info('Payment failure — no eligible transition, skipping events', {
+        paymentTransactionId,
+        saleId,
+        reason,
+        source: options?.source,
+      })
+      return
     }
 
     // 3. Log billing event → FinancialLedgerEntry

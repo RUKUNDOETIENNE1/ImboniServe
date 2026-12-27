@@ -20,6 +20,8 @@ import type {
 } from './types'
 import { KnowledgeIngestionPipeline } from './ingestion'
 import { KnowledgeStore } from './store'
+import type { IKnowledgeStore } from './store'
+import { PrismaKnowledgeStore } from './prisma-store'
 import { KnowledgeSerializer } from './serializer'
 
 /**
@@ -31,7 +33,7 @@ import { KnowledgeSerializer } from './serializer'
 export class IntelligenceKnowledgeBase {
   private config: KnowledgeBaseConfig
   private ingestionPipeline: KnowledgeIngestionPipeline
-  private store: KnowledgeStore
+  private store: IKnowledgeStore
   private serializer: KnowledgeSerializer
   private version = '1.0.0'
 
@@ -45,7 +47,8 @@ export class IntelligenceKnowledgeBase {
     }
 
     this.ingestionPipeline = new KnowledgeIngestionPipeline()
-    this.store = new KnowledgeStore()
+    // storage.type === 'database' -> durable KnowledgeEntry-backed store; default stays in-memory
+    this.store = this.config.storage?.type === 'database' ? new PrismaKnowledgeStore() : new KnowledgeStore()
     this.serializer = new KnowledgeSerializer()
   }
 

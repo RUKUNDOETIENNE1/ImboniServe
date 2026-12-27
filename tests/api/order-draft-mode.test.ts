@@ -18,6 +18,7 @@ const mockPrisma = {
   sale: { update: jest.fn(), count: jest.fn() },
   seatSession: { findUnique: jest.fn(), update: jest.fn() },
   postAttribution: { create: jest.fn() },
+  orderToken: { updateMany: jest.fn() },
   $transaction: jest.fn(),
 }
 
@@ -91,6 +92,9 @@ describe('POST /api/public/order/draft — order-mode contract (P0-1)', () => {
     mockPrisma.paymentTransaction.create.mockResolvedValue({ id: 'pt-1' })
     mockPrisma.sale.update.mockResolvedValue({})
     mockPrisma.sale.count.mockResolvedValue(0)
+    // draft.ts consumes the single-use QR token via tx.orderToken.updateMany
+    // inside the order transaction — count:1 means this request won the token.
+    mockPrisma.orderToken.updateMany.mockResolvedValue({ count: 1 })
     ;(validateAccessToken as jest.Mock).mockResolvedValue({ jti: 'jti-1', branchId: 'biz-1', tableId: 'tbl-1' })
     ;(calculateOrderPricing as jest.Mock).mockResolvedValue(PRICING)
     ;(createDraftOrder as jest.Mock).mockResolvedValue({ saleId: 'sale-1', orderNumber: 'ORD-1' })

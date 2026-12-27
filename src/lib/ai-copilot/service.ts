@@ -21,8 +21,9 @@ import {
   getOperationalEvents,
   queryHistoricalKnowledge,
   buildTimeRange,
+  explicitTimeRange,
 } from '@/lib/intelligence/integration-helper'
-import type { PipelineContext } from '@/lib/intelligence'
+import type { IntelligenceContext, KnowledgeCategory } from '@/lib/intelligence'
 
 export class AICopilotService {
   private config: CopilotConfig
@@ -141,10 +142,15 @@ export class AICopilotService {
     diagnostics.evidenceItemsFound = evidence.length
     diagnostics.totalTime = Date.now() - totalStart
 
+    // Confidence must reflect the underlying report's real confidence, not a
+    // hardcoded constant. When there is no report, there is no basis for
+    // confidence — report 0 rather than fabricating assurance.
+    const reportConfidence = intelligenceReports?.[0]?.confidence?.overall
+
     return {
       success: true,
       answer,
-      confidence: 0.85,
+      confidence: typeof reportConfidence === 'number' ? reportConfidence : 0,
       evidence,
       historicalContext,
       replayLinks,
@@ -158,7 +164,7 @@ export class AICopilotService {
       const businessId = query.context.currentRestaurant || query.filters.restaurant?.[0] || ''
       if (!businessId) return []
       
-      const timeRange = query.filters.timeRange || buildTimeRange('today')
+      const timeRange = this.resolveQueryTimeRange(query)
       const events = await getOperationalEvents({
         businessId,
         timeRange: { start: timeRange.start, end: timeRange.end },
@@ -166,9 +172,9 @@ export class AICopilotService {
       
       if (events.length === 0) return []
       
-      const context: PipelineContext = {
+      const context: IntelligenceContext = {
         businessId,
-        timeRange: { start: timeRange.start, end: timeRange.end, label: timeRange.label || 'Query Period' },
+        timeRange,
         timezone: 'Africa/Kigali',
         locale: 'en-RW',
         scope: { scoring: true, problems: true, patterns: true, recommendations: true },
@@ -201,17 +207,73 @@ export class AICopilotService {
     }
   }
   
-  private getCategoriesFromIntent(intent: any): string[] {
+  /**
+   * QueryFilters.period accepts the named ranges buildTimeRange understands; a specific
+   * filters.date resolves to that calendar day; anything else falls back to today.
+   */
+  private resolveQueryTimeRange(query: PlatformQuery) {
+    const NAMED_PERIODS = ['today', 'yesterday', 'this_week', 'last_7_days', 'last_30_days']
+    const period = query.filters.period
+    if (period && NAMED_PERIODS.includes(period)) return buildTimeRange(period)
+    if (query.filters.date) {
+      const day = new Date(query.filters.date)
+      if (Number.isFinite(day.getTime())) {
+        const start = new Date(day)
+        start.setHours(0, 0, 0, 0)
+        const end = new Date(day)
+        end.setHours(23, 59, 59, 999)
+        return explicitTimeRange({
+          startTime: start.toISOString(),
+          endTime: end.toISOString(),
+          label: query.filters.date,
+        })
+      }
+    }
+    return buildTimeRange('today')
+  }
+
+  /**
+   * Map intent onto IKB knowledge categories. Records are stored under the categories
+   * produced by ingestion (observation/pattern/trend/insight/...), not platform domains,
+   * so 'service'/'kitchen'/'menu' intents widen rather than narrow the category filter.
+   */
+  private getCategoriesFromIntent(intent: any): KnowledgeCategory[] {
     const category = intent.category?.toLowerCase() || ''
-    const categories = ['observation', 'pattern']
-    if (category.includes('service')) categories.push('service')
-    if (category.includes('kitchen')) categories.push('kitchen')
-    if (category.includes('menu')) categories.push('menu')
+    const categories: KnowledgeCategory[] = ['observation', 'pattern', 'insight']
+    if (category.includes('problem') || category.includes('issue')) categories.push('issue')
+    if (category.includes('improve') || category.includes('recommend')) categories.push('recommendation')
     return categories
   }
 
   private generateAnswer(query: PlatformQuery, reports: any[], historical: any): string {
-    return `Based on platform intelligence, here's what I found regarding your question about ${query.intent.category}.`
+    // Honest empty state: never claim findings when no report was generated.
+    if (!reports || reports.length === 0) {
+      return "I don't have enough operational data for that period to answer. Once orders and kitchen activity are recorded, I can report on completion rates, delays, and issues."
+    }
+    const report = reports[0]
+    const s = report.serviceSummary
+    const parts: string[] = []
+    if (s && typeof s.totalOrders === 'number') {
+      parts.push(
+        `Today so far: ${s.totalOrders} orders, ${s.completedOrders} completed, ${s.cancelledOrders} cancelled (completion rate ${(s.completionRate ?? 0).toFixed(1)}%).`
+      )
+    }
+    const problems = (report.problems || []).map((p: any) => p.description || p.title).filter(Boolean)
+    if (problems.length > 0) {
+      parts.push(`Issues detected: ${problems.join('; ')}.`)
+    }
+    const highlights = (report.highlights || []).map((h: any) => h.description || h.title).filter(Boolean)
+    if (highlights.length > 0) {
+      parts.push(`Highlights: ${highlights.join('; ')}.`)
+    }
+    const recs = (report.recommendations || []).map((r: any) => r.title || r.description).filter(Boolean)
+    if (recs.length > 0) {
+      parts.push(`Recommendation: ${recs[0]}.`)
+    }
+    if (parts.length === 0) {
+      return 'The period has operational data but no reportable findings yet.'
+    }
+    return parts.join(' ')
   }
 
   private extractEvidence(reports: any[], historical: any): any[] {

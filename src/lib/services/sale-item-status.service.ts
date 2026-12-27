@@ -270,22 +270,26 @@ export class SaleItemStatusService {
     })
 
     // 8. Record TicketEvent
-    const eventTypeMap: Record<ItemStatus, TicketEventType> = {
-      NEW: 'ITEM_CREATED',
+    // NEW is the item's birth state, not a transition: items are created with
+    // itemStatus 'NEW' at dispatch (which emits ITEM_ROUTED). There is no
+    // ITEM_CREATED in the TicketEventType enum and no consumer expects one, so
+    // a transition INTO NEW (only valid from null) records no event.
+    const eventTypeMap: Partial<Record<ItemStatus, TicketEventType>> = {
       PREPARING: 'ITEM_PREPARING',
       READY: 'ITEM_READY',
       DELIVERED: 'ITEM_DELIVERED',
       CANCELED: 'ITEM_CANCELED',
     }
+    const ticketEventType = eventTypeMap[newStatus]
 
     let ticketEventId: string | undefined
 
-    try {
+    if (ticketEventType) try {
       const ticketEvent = await TicketEventService.recordEventTx(tx, {
         saleId: saleItem.sale.id,
         saleItemId,
         stationId: saleItem.stationId || undefined,
-        eventType: eventTypeMap[newStatus],
+        eventType: ticketEventType,
         actorId: actorUserId,
         previousState: previousStatus || undefined,
         newState: newStatus,

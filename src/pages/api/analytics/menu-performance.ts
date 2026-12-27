@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { getServerSession } from 'next-auth/next'
 import { authOptions } from '@/pages/api/auth/[...nextauth]'
 import { prisma } from '@/lib/prisma'
+import { completedRevenueWhere } from '@/lib/revenue/completed-revenue'
 import { successResponse, unauthorizedResponse } from '@/lib/api/response-helpers'
 import { withErrorHandler } from '@/lib/middleware/error-handler.middleware'
 import { requiresFeature } from '@/lib/middleware/withFeatureCheck'
@@ -38,7 +39,7 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
       sale: {
         businessId,
         createdAt: { gte: startDate },
-        status: { in: ['COMPLETED', 'PAID'] }
+        ...completedRevenueWhere()
       }
     },
     include: {
@@ -87,7 +88,7 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
       sale: {
         businessId,
         createdAt: { gte: previousStartDate, lt: startDate },
-        status: { in: ['COMPLETED', 'PAID'] }
+        ...completedRevenueWhere()
       }
     },
     include: {
