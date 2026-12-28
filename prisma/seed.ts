@@ -37,8 +37,8 @@ async function main() {
         name: 'Starter',
         code: 'STARTER',
         description: 'For small hospitality businesses getting started',
-        priceCents: 1000000, // 10,000 RWF monthly
-        annualPriceCents: 9000000, // 90,000 RWF/year (7,500/month)
+        priceCents: 1500000, // 15,000 RWF monthly
+        annualPriceCents: 14400000, // 144,000 RWF/year (12,000/month, 20% discount)
         currency: 'RWF',
         maxUsers: null,
         maxMenuItems: 50,
@@ -61,8 +61,8 @@ async function main() {
         name: 'Essentials',
         code: 'ESSENTIALS',
         description: 'For stable operations that need tighter control',
-        priceCents: 1350000, // 13,500 RWF monthly
-        annualPriceCents: 12000000, // 120,000 RWF/year (10,000/month)
+        priceCents: 1350000, // legacy internal plan (no approved pricing) - INACTIVE
+        annualPriceCents: 12000000,
         currency: 'RWF',
         maxUsers: null,
         maxMenuItems: 200,
@@ -76,7 +76,7 @@ async function main() {
           'Priority support',
           'Improved inventory controls'
         ],
-        isActive: true
+        isActive: false
       }
     }),
     prisma.plan.create({
@@ -84,8 +84,8 @@ async function main() {
         name: 'Professional',
         code: 'PROFESSIONAL',
         description: 'For teams that run procurement and stock with discipline',
-        priceCents: 2000000, // 20,000 RWF monthly
-        annualPriceCents: 18000000, // 180,000 RWF/year (15,000/month)
+        priceCents: 3125000, // 31,250 RWF monthly
+        annualPriceCents: 30000000, // 300,000 RWF/year (25,000/month, 20% discount)
         currency: 'RWF',
         maxUsers: null,
         maxMenuItems: null,
@@ -107,8 +107,8 @@ async function main() {
         name: 'Growth',
         code: 'GROWTH',
         description: 'For growing businesses that want AI-powered insights',
-        priceCents: 6700000, // 67,000 RWF monthly
-        annualPriceCents: 60000000, // 600,000 RWF/year (50,000/month)
+        priceCents: 6700000, // legacy internal plan (no approved pricing) - INACTIVE
+        annualPriceCents: 60000000,
         currency: 'RWF',
         maxUsers: null,
         maxMenuItems: null,
@@ -122,7 +122,7 @@ async function main() {
           'Insights dashboard',
           'Priority support'
         ],
-        isActive: true
+        isActive: false
       }
     }),
     prisma.plan.create({
@@ -130,8 +130,8 @@ async function main() {
         name: 'Business',
         code: 'BUSINESS',
         description: 'For hotel groups and chains that need multi-branch control',
-        priceCents: 13500000, // 135,000 RWF monthly
-        annualPriceCents: 120000000, // 1,200,000 RWF/year (100,000/month)
+        priceCents: 7500000, // 75,000 RWF monthly
+        annualPriceCents: 72000000, // 720,000 RWF/year (60,000/month, 20% discount)
         currency: 'RWF',
         maxUsers: null,
         maxMenuItems: null,
@@ -146,6 +146,17 @@ async function main() {
           'Governance workflows (review, resolve, notes)',
           'Priority support'
         ],
+        isActive: true
+      }
+    }),
+    prisma.plan.create({
+      data: {
+        name: 'Premium',
+        code: 'PREMIUM',
+        description: 'Advanced hospitality businesses requiring optimization and intelligence',
+        priceCents: 25000000, // 250,000 RWF monthly
+        annualPriceCents: 240000000, // 2,400,000 RWF/year (200,000/month, 20% discount)
+        currency: 'RWF',
         isActive: true
       }
     }),

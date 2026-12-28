@@ -877,10 +877,8 @@ export class SubscriptionEngine {
     } else if (billingCycle === BillingCycle.SEMI_ANNUAL) {
       amountCents = plan.priceCents * 6
     }
-    if (business?.isFoundingMember) {
-      const discountPercent = business.foundingDiscountPercent || 50
-      amountCents = Math.round(amountCents * (1 - discountPercent / 100))
-    }
+    // Founding-member discount removed (approved policy: no founding-member discount, no stacking).
+    void business
     return amountCents
   }
 

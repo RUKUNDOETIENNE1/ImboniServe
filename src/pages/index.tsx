@@ -360,7 +360,7 @@ export default function HomePage() {
           operatingSystem: 'Web',
           offers: {
             '@type': 'Offer',
-            price: '15000',
+            price: '12000',
             priceCurrency: displayCurrency,
           },
           url: `${siteUrl}/`,

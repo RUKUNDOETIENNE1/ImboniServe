@@ -127,12 +127,8 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       ? TrialPolicyService.computeTrialEndDate(new Date(), trialDays)
       : null
 
-    // Founding Hospitality Business Program — first 100 hospitality businesses
-    const FOUNDING_LIMIT = 100
-    const foundingCount = await prisma.business.count({
-      where: { isFoundingMember: true },
-    })
-    const isFoundingMember = isHospitality && foundingCount < FOUNDING_LIMIT
+    // Founding-member program removed (approved policy: no founding-member discount).
+    const isFoundingMember = false
 
     // EGR-016: Geography is configuration, never code.
     // Derive currency, timezone, and tax defaults from the business's country.
@@ -164,8 +160,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
         duplicateFlags: riskAssessment.duplicateMatches.length > 0 
           ? (riskAssessment.duplicateMatches as any) 
           : undefined,
-        isFoundingMember,
-        foundingJoinedAt: isFoundingMember ? new Date() : null,
+        isFoundingMember: false,
       },
     })
 

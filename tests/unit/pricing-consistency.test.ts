@@ -48,6 +48,15 @@ describe('pricing consistency (approved commercial policy)', () => {
     }
   })
 
+  it('approved commercial baseline values are pinned (founder table, 2026-12-28)', () => {
+    const byCode = Object.fromEntries(PRICING_PLANS.map((p) => [p.code, p]))
+    expect(byCode['STARTER']).toMatchObject({ monthlyPriceRWF: 15000, annualMonthlyRWF: 12000, annualTotalRWF: 144000 })
+    expect(byCode['PROFESSIONAL']).toMatchObject({ monthlyPriceRWF: 31250, annualMonthlyRWF: 25000, annualTotalRWF: 300000 })
+    expect(byCode['BUSINESS']).toMatchObject({ monthlyPriceRWF: 75000, annualMonthlyRWF: 60000, annualTotalRWF: 720000 })
+    expect(byCode['PREMIUM']).toMatchObject({ monthlyPriceRWF: 250000, annualMonthlyRWF: 200000, annualTotalRWF: 2400000 })
+    expect(byCode['ENTERPRISE']).toMatchObject({ monthlyPriceRWF: null, annualTotalRWF: null })
+  })
+
   it('effective discount percentage is 20% for every tier', () => {
     for (const p of priced) {
       const monthly = p.monthlyPriceRWF as number

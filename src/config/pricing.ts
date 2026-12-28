@@ -4,10 +4,10 @@
  * All prices in RWF (base currency)
  * 
  * PRICING LOGIC:
- * - annualMonthlyRWF = Base rate (when paid annually)
- * - monthlyPriceRWF = Base rate + 25% convenience premium
- * - Formula: monthlyPriceRWF = annualMonthlyRWF × 1.25
- * - annualTotalRWF = annualMonthlyRWF × 12
+ * - Approved commercial baseline (founder): monthly is the standard price;
+ * - annual = monthly × 0.8 (exactly 20% upfront discount);
+ * - annualTotalRWF = annualMonthlyRWF × 12; all prices VAT-inclusive.
+ * - Formula: monthlyPriceRWF × 0.8 = annualMonthlyRWF (equiv. monthly = annualMonthly × 1.25)
  */
 
 export interface PlanConfig {
@@ -31,9 +31,9 @@ export const PRICING_PLANS: PlanConfig[] = [
   {
     code: 'STARTER',
     name: 'Starter',
-    monthlyPriceRWF: 18750,
-    annualMonthlyRWF: 15000,
-    annualTotalRWF: 180000,
+    monthlyPriceRWF: 15000,
+    annualMonthlyRWF: 12000,
+    annualTotalRWF: 144000,
     description: 'Perfect for small cafés and food stalls getting started',
     features: [
       'Unlimited users',
@@ -57,9 +57,9 @@ export const PRICING_PLANS: PlanConfig[] = [
   {
     code: 'PROFESSIONAL',
     name: 'Professional',
-    monthlyPriceRWF: 43750,
-    annualMonthlyRWF: 35000,
-    annualTotalRWF: 420000,
+    monthlyPriceRWF: 31250,
+    annualMonthlyRWF: 25000,
+    annualTotalRWF: 300000,
     description: 'For established hospitality businesses growing operations',
     popular: true,
     features: [
@@ -84,9 +84,9 @@ export const PRICING_PLANS: PlanConfig[] = [
   {
     code: 'BUSINESS',
     name: 'Business',
-    monthlyPriceRWF: 93750,
-    annualMonthlyRWF: 75000,
-    annualTotalRWF: 900000,
+    monthlyPriceRWF: 75000,
+    annualMonthlyRWF: 60000,
+    annualTotalRWF: 720000,
     description: 'For hotels, chains, and high-volume hospitality businesses scaling operations',
     popular: false,
     badge: '🏢 Multi-Branch',
