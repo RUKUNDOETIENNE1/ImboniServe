@@ -5,6 +5,7 @@ import { requirePermission } from '@/lib/middleware/permission.middleware'
 import { hasPermission } from '@/lib/permissions/staff'
 import { prisma } from '@/lib/prisma'
 import { requiresFeature } from '@/lib/middleware/withFeatureCheck'
+import { withSubscriptionCheck } from '@/lib/middleware/withSubscriptionCheck'
 
 async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
   const session = await getServerSession(req, res, authOptions)
@@ -117,4 +118,4 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
 // Apply commercial enforcement: Tables require Starter plan or higher
 const handler = requiresFeature('hasTables')(baseHandler)
 
-export default requirePermission('tables.read')(handler)
+export default withSubscriptionCheck(requirePermission('tables.read')(handler))

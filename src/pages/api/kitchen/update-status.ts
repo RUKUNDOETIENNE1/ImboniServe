@@ -17,6 +17,7 @@ import { SaleItemStatusService } from '@/lib/services/sale-item-status.service'
 import type { ItemStatus } from '@prisma/client'
 import { ingestKDSShadowEvent } from '@/lib/die/business-as-plugin/kds/kds.shadow'
 import { requiresFeature } from '@/lib/middleware/withFeatureCheck'
+import { withSubscriptionCheck } from '@/lib/middleware/withSubscriptionCheck'
 
 async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') {
@@ -303,4 +304,4 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
 // Apply commercial enforcement: Kitchen Tickets require Starter plan or higher
 const handler = requiresFeature('hasKitchenTickets')(baseHandler)
 
-export default requirePermission('orders.update')(handler)
+export default withSubscriptionCheck(requirePermission('orders.update')(handler))

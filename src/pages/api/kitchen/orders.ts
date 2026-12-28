@@ -5,6 +5,7 @@ import { requirePermission } from '@/lib/middleware/permission.middleware'
 import { resolveBusinessContext } from '@/lib/api/business-context'
 import { requiresFeature } from '@/lib/middleware/withFeatureCheck'
 import { getBusinessDayBoundary } from '@/lib/utils/timezone'
+import { withSubscriptionCheck } from '@/lib/middleware/withSubscriptionCheck'
 
 async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET') {
@@ -94,4 +95,4 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
 // Apply commercial enforcement: Kitchen Tickets require Starter plan or higher
 const handler = requiresFeature('hasKitchenTickets')(baseHandler)
 
-export default requirePermission('orders.read')(handler)
+export default withSubscriptionCheck(requirePermission('orders.read')(handler))
