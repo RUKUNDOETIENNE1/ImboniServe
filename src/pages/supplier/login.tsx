@@ -1,5 +1,13 @@
 export default function SupplierLogin() {
   return (
+      {/* Supplier Marketplace — Coming Soon (not yet operational) */}
+      <div className="bg-amber-50 border-b-2 border-amber-300 px-4 py-3 text-center" role="note">
+        <span className="inline-flex items-center gap-2 text-amber-800 font-semibold text-sm">
+          <span className="rounded-full bg-amber-200 text-amber-900 text-[10px] font-bold px-2 py-0.5 uppercase tracking-wide">Coming Soon</span>
+          The Supplier Marketplace is not yet open. Supplier onboarding, ordering and payments will be available in a future release.
+        </span>
+      </div>
+
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-orange-50 to-yellow-50">
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
