@@ -461,7 +461,7 @@ export default function HomePage() {
                 href="/experience"
                 className="bg-imboni-orange text-white px-7 py-3.5 rounded-xl font-semibold text-base hover:bg-accent-dark hover:scale-[1.03] transition-all shadow-lg shadow-orange-900/30 flex items-center gap-2"
               >
-                {t('homepage.hero.cta_explore', 'Explore 3D Demo')} <ArrowRight className="w-4 h-4" />
+                {t('homepage.hero.cta_explore_3d', 'Explore 3D Demo')} <ArrowRight className="w-4 h-4" />
               </Link>
               <Link
                 href="/#how-it-works"
