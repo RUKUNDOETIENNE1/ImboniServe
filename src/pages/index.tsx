@@ -125,7 +125,7 @@ const heroSlides = [
     title: 'Your Business',
     highlight: 'Now Interactive',
     subtitle: 'Explore. Order. Reserve. Connect.',
-    description: 'Turn your restaurant, café, bar or hotel into a digital experience customers can explore directly from their phones.',
+    description: 'Bring your hospitality business together through intelligent experiences that connect guests, teams and operations.',
     image: '/imgs/home/hero-interactive.webp',
     ctas: {
       primary: { label: 'Explore 3D Demo', href: '/experience' },
@@ -164,7 +164,7 @@ const heroSlides = [
     description: 'Take a photo of your existing menu. Imboni AI extracts the items, prices and categories and turns them into a digital menu.',
     image: '/imgs/03-menu-ocr-reference.png',
     ctas: {
-      primary: { label: 'Try Menu Scanner', href: '/dashboard/menu-builder' },
+      primary: { label: 'Try Menu Scanner', href: '/features/ai' },
       secondary: { label: 'See How It Works', href: '/#how-it-works' },
     }
   },
@@ -176,7 +176,7 @@ const heroSlides = [
     description: 'Capture invoices, stock sheets and product lists. Imboni AI extracts inventory information and helps keep your stock records up to date.',
     image: '/imgs/04-inventory-ocr-reference.png',
     ctas: {
-      primary: { label: 'Scan Inventory', href: '/dashboard/die' },
+      primary: { label: 'Scan Inventory', href: '/features/ai' },
       secondary: { label: 'See How It Works', href: '/#how-it-works' },
     }
   },
@@ -371,7 +371,7 @@ export default function HomePage() {
     <div key={locale}>
 
       {/* ── HERO (PHASE A IMPROVED CAROUSEL + VENUE VISUAL) ── */}
-      <section className="bg-gradient-imboni text-white py-16 md:py-24 px-4 relative overflow-hidden">
+      <section className="bg-gradient-imboni text-white pt-16 md:pt-20 pb-20 md:pb-28 px-4 relative overflow-hidden">
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_rgba(231,111,81,0.2),_transparent_60%)]" />
         <div className="max-w-7xl mx-auto relative z-10 grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-12 items-center">
 
@@ -395,7 +395,7 @@ export default function HomePage() {
 
           {/* Left: eyebrow + carousel text + CTAs */}
           <div className="relative z-10 text-center lg:text-left">
-            <p className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-white/10 px-4 py-1.5 text-xs sm:text-sm font-semibold tracking-wide text-white/90 mb-5">
+            <p className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-white/10 px-4 py-1.5 text-[11px] sm:text-xs font-bold uppercase tracking-[0.18em] text-white/90 mb-6">
               <span className="text-imboni-orange">●</span>
               {t('homepage.hero.eyebrow', 'Hospitality Intelligence Platform')}
             </p>
@@ -420,7 +420,7 @@ export default function HomePage() {
                     </h1>
                     <p className="text-lg sm:text-xl text-white/90 mb-2 font-medium">{slide.subtitle}</p>
                     <p className="text-base text-white/80 mb-5 max-w-xl mx-auto lg:mx-0">{slide.description}</p>
-                    {'ctas' in slide && slide.ctas && (
+                    {'ctas' in slide && slide.ctas && s.key !== 'interactive' && (
                       <div className="flex flex-wrap justify-center lg:justify-start gap-3">
                         <Link
                           href={slide.ctas.primary.href}
@@ -481,7 +481,7 @@ export default function HomePage() {
           {/* Right: venue visual */}
           <div className="relative z-10 hidden sm:block">
             <HeroVenueVisual />
-            <p className="text-center text-white/70 text-xs mt-3">
+            <p className="text-center text-white/75 text-xs tracking-[0.14em] uppercase mt-4">
               {t('homepage.hero.venue_note', 'Unified. Intelligent. Reliable.')}
             </p>
           </div>
