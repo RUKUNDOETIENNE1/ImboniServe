@@ -1,5 +1,6 @@
 export default function SupplierLogin() {
   return (
+    <>
       {/* Supplier Marketplace — Coming Soon (not yet operational) */}
       <div className="bg-amber-50 border-b-2 border-amber-300 px-4 py-3 text-center" role="note">
         <span className="inline-flex items-center gap-2 text-amber-800 font-semibold text-sm">
@@ -58,5 +59,6 @@ export default function SupplierLogin() {
         </div>
       </div>
     </div>
+    </>
   )
 }
