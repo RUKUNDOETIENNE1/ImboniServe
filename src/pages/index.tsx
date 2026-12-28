@@ -5,6 +5,7 @@ import { useRouter } from 'next/router'
 import Link from 'next/link'
 import PublicLayout from '@/components/PublicLayout'
 import { useTranslation } from '@/lib/i18n'
+import { HeroVenueVisual } from '@/components/homepage/HeroVenueVisual'
 import {
   Check,
   BarChart3,
@@ -120,6 +121,18 @@ const features = [
 
 const heroSlides = [
   {
+    key: 'interactive',
+    title: 'Your Business',
+    highlight: 'Now Interactive',
+    subtitle: 'Explore. Order. Reserve. Connect.',
+    description: 'Turn your restaurant, café, bar or hotel into a digital experience customers can explore directly from their phones.',
+    image: '/imgs/home/hero-interactive.webp',
+    ctas: {
+      primary: { label: 'Explore 3D Demo', href: '/experience' },
+      secondary: { label: 'See How It Works', href: '/#how-it-works' },
+    }
+  },
+  {
     key: 'os',
     title: 'The Operating System',
     highlight: 'for Hospitality.',
@@ -142,18 +155,6 @@ const heroSlides = [
     subtitle: 'Customers Order from Their Phones',
     description: 'Scan, browse menu, and place orders instantly. No app downloads. No staff interruptions. Pure efficiency.',
     image: '/imgs/ideogr 2.jpg'
-  },
-  {
-    key: 'interactive',
-    title: 'Your Business',
-    highlight: 'Now Interactive',
-    subtitle: 'Explore. Order. Reserve. Connect.',
-    description: 'Turn your restaurant, café, bar or hotel into a digital experience customers can explore directly from their phones.',
-    image: '/imgs/01-interactive-business-hero.png',
-    ctas: {
-      primary: { label: 'Explore 3D Demo', href: '/experience' },
-      secondary: { label: 'See How It Works', href: '/#how-it-works' },
-    }
   },
   {
     key: 'menu-ocr',
@@ -369,125 +370,125 @@ export default function HomePage() {
     </Head>
     <div key={locale}>
 
-      {/* ── HERO WITH CAROUSEL ── */}
-      <section className="bg-gradient-imboni text-white py-20 px-4 relative overflow-hidden">
+      {/* ── HERO (PHASE A IMPROVED CAROUSEL + VENUE VISUAL) ── */}
+      <section className="bg-gradient-imboni text-white py-16 md:py-24 px-4 relative overflow-hidden">
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_rgba(231,111,81,0.2),_transparent_60%)]" />
-        
-        {/* Carousel Background Images */}
-        {heroSlides.map((s, index) => {
-          const slide = {
-            ...s,
-            title: t(`homepage.hero.slides.${s.key}.title`, s.title),
-            highlight: t(`homepage.hero.slides.${s.key}.highlight`, s.highlight),
-            subtitle: t(`homepage.hero.slides.${s.key}.subtitle`, s.subtitle),
-            description: t(`homepage.hero.slides.${s.key}.description`, s.description),
-          }
-          return (
-            <div
-              key={index}
-              className={`absolute inset-0 transition-opacity duration-1000 ${
-                index === currentSlide ? 'opacity-20' : 'opacity-0'
-              }`}
-            >
-              <div className="absolute top-10 right-10 hidden lg:block animate-float">
+        <div className="max-w-7xl mx-auto relative z-10 grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-12 items-center">
+
+          {/* Carousel background images (fade layer) */}
+          {heroSlides.map((s, index) => {
+            const slide = {
+              ...s,
+              title: t(`homepage.hero.slides.${s.key}.title`, s.title),
+              highlight: t(`homepage.hero.slides.${s.key}.highlight`, s.highlight),
+            }
+            return (
+              <div
+                key={index}
+                className={`absolute inset-0 transition-opacity duration-1000 ${index === currentSlide ? 'opacity-10' : 'opacity-0'}`}
+                aria-hidden
+              >
                 <Image src={slide.image} alt="" width={256} height={256} className="w-64 h-64 object-cover rounded-3xl" />
               </div>
+            )
+          })}
+
+          {/* Left: eyebrow + carousel text + CTAs */}
+          <div className="relative z-10 text-center lg:text-left">
+            <p className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-white/10 px-4 py-1.5 text-xs sm:text-sm font-semibold tracking-wide text-white/90 mb-5">
+              <span className="text-imboni-orange">●</span>
+              {t('homepage.hero.eyebrow', 'Hospitality Intelligence Platform')}
+            </p>
+            <div className="relative min-h-[340px] sm:min-h-[300px]">
+              {heroSlides.map((s, index) => {
+                const slide = {
+                  ...s,
+                  title: t(`homepage.hero.slides.${s.key}.title`, s.title),
+                  highlight: t(`homepage.hero.slides.${s.key}.highlight`, s.highlight),
+                  subtitle: t(`homepage.hero.slides.${s.key}.subtitle`, s.subtitle),
+                  description: t(`homepage.hero.slides.${s.key}.description`, s.description),
+                }
+                return (
+                  <div
+                    key={index}
+                    className={`absolute inset-0 transition-all duration-700 ${index === currentSlide ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4 pointer-events-none'}`}
+                  >
+                    <h1 className="text-4xl sm:text-5xl xl:text-6xl font-extrabold leading-tight mb-3 tracking-tight">
+                      {slide.title}
+                      <br />
+                      <span className="text-imboni-orange">{slide.highlight}</span>
+                    </h1>
+                    <p className="text-lg sm:text-xl text-white/90 mb-2 font-medium">{slide.subtitle}</p>
+                    <p className="text-base text-white/80 mb-5 max-w-xl mx-auto lg:mx-0">{slide.description}</p>
+                    {'ctas' in slide && slide.ctas && (
+                      <div className="flex flex-wrap justify-center lg:justify-start gap-3">
+                        <Link
+                          href={slide.ctas.primary.href}
+                          className="bg-imboni-orange text-white px-7 py-3.5 rounded-xl font-semibold text-base hover:bg-accent-dark hover:scale-[1.03] transition-all shadow-lg shadow-orange-900/30 flex items-center gap-2"
+                        >
+                          {t(`homepage.hero.slides.${s.key}.cta_primary`, slide.ctas.primary.label)} <ArrowRight className="w-4 h-4" />
+                        </Link>
+                        {'secondary' in slide.ctas && (
+                          <Link
+                            href={slide.ctas.secondary.href}
+                            className="bg-white/10 backdrop-blur-sm border-2 border-white/30 text-white px-7 py-3.5 rounded-xl font-semibold text-base hover:bg-white/20 hover:scale-[1.03] transition-all"
+                          >
+                            {t(`homepage.hero.slides.${s.key}.cta_secondary`, slide.ctas.secondary.label)}
+                          </Link>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
             </div>
-          )
-        })}
-        
-        <div className="max-w-4xl mx-auto text-center relative z-10">
-          {/* Carousel Content */}
-          <div className="relative min-h-[400px]">
-            {heroSlides.map((s, index) => {
-              const slide = {
-                ...s,
-                title: t(`homepage.hero.slides.${s.key}.title`, s.title),
-                highlight: t(`homepage.hero.slides.${s.key}.highlight`, s.highlight),
-                subtitle: t(`homepage.hero.slides.${s.key}.subtitle`, s.subtitle),
-                description: t(`homepage.hero.slides.${s.key}.description`, s.description),
-              }
-              return (
-                <div
+
+            {/* Carousel indicators */}
+            <div className="flex justify-center lg:justify-start gap-2 mt-6 mb-6">
+              {heroSlides.map((_, index) => (
+                <button
                   key={index}
-                  className={`absolute inset-0 transition-all duration-700 ${
-                    index === currentSlide ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4 pointer-events-none'
-                  }`}
-                >
-                  <h1 className="text-5xl md:text-6xl font-extrabold leading-tight mb-4 tracking-tight">
-                    {slide.title}<br />
-                    <span className="text-imboni-orange">{slide.highlight}</span>
-                  </h1>
-                  <p className="text-lg text-white/80 mb-2 font-medium">
-                    {slide.subtitle}
-                  </p>
-                  <p className="text-xl text-white/90 mb-4 max-w-3xl mx-auto">
-                    {slide.description}
-                  </p>
-                  <p className="text-base text-white/80 font-medium" suppressHydrationWarning>
-                    {t('homepage.hero.description', 'Built for cafés, hotels, bars, and hospitality businesses.')}
-                  </p>
-                  <p className="text-sm text-white/80 mb-8" suppressHydrationWarning>
-                    {t('homepage.hero.rt_os', 'Live view of sales, tables, and customer activity. See issues as they happen and respond faster.')}
-                  </p>
-                  {'ctas' in slide && slide.ctas && (
-                    <div className="flex flex-wrap justify-center gap-4">
-                      <Link
-                        href={slide.ctas.primary.href}
-                        className="bg-imboni-orange text-white px-8 py-3.5 rounded-xl font-semibold text-base hover:bg-accent-dark hover:scale-105 transition-all shadow-lg shadow-orange-900/30 flex items-center gap-2"
-                      >
-                        {t(`homepage.hero.slides.${s.key}.cta_primary`, slide.ctas.primary.label)} <ArrowRight className="w-4 h-4" />
-                      </Link>
-                      <Link
-                        href={slide.ctas.secondary.href}
-                        className="bg-white/10 backdrop-blur-sm border-2 border-white/30 text-white px-8 py-3.5 rounded-xl font-semibold text-base hover:bg-white/20 hover:scale-105 transition-all"
-                      >
-                        {t(`homepage.hero.slides.${s.key}.cta_secondary`, slide.ctas.secondary.label)}
-                      </Link>
-                    </div>
-                  )}
-                </div>
-              )
-            })}
+                  onClick={() => setCurrentSlide(index)}
+                  className={`w-2 h-2 rounded-full transition-all ${index === currentSlide ? 'bg-white w-8' : 'bg-white/40'}`}
+                  aria-label={t('homepage.hero.aria_go_to_slide', { n: String(index + 1) })}
+                />
+              ))}
+            </div>
+
+            {/* Always-visible primary CTAs */}
+            <div className="flex flex-wrap justify-center lg:justify-start gap-3">
+              <Link
+                href="/experience"
+                className="bg-imboni-orange text-white px-7 py-3.5 rounded-xl font-semibold text-base hover:bg-accent-dark hover:scale-[1.03] transition-all shadow-lg shadow-orange-900/30 flex items-center gap-2"
+              >
+                {t('homepage.hero.cta_explore', 'Explore 3D Demo')} <ArrowRight className="w-4 h-4" />
+              </Link>
+              <Link
+                href="/#how-it-works"
+                className="bg-white/10 backdrop-blur-sm border-2 border-white/30 text-white px-7 py-3.5 rounded-xl font-semibold text-base hover:bg-white/20 hover:scale-[1.03] transition-all"
+              >
+                {t('homepage.hero.cta_how', 'See How It Works')}
+              </Link>
+              <Link
+                href="/pricing"
+                className="text-white/90 border border-transparent hover:border-white/40 px-5 py-3.5 rounded-xl font-semibold text-base transition-all"
+              >
+                {t('homepage.hero.cta_pricing', 'See Pricing')}
+              </Link>
+            </div>
           </div>
-          
-          {/* Carousel Indicators */}
-          <div className="flex justify-center gap-2 mb-8">
-            {heroSlides.map((_, index) => (
-              <button
-                key={index}
-                onClick={() => setCurrentSlide(index)}
-                className={`w-2 h-2 rounded-full transition-all ${
-                  index === currentSlide ? 'bg-white w-8' : 'bg-white/40'
-                }`}
-                aria-label={t('homepage.hero.aria_go_to_slide', { n: String(index + 1) })}
-              />
-            ))}
-          </div>
-          <div className={`flex flex-wrap justify-center gap-4 ${'ctas' in heroSlides[currentSlide] && heroSlides[currentSlide].ctas ? 'hidden' : ''}`}>
-            <Link
-              href="/signup"
-              className="bg-imboni-orange text-white px-8 py-3.5 rounded-xl font-semibold text-base hover:bg-accent-dark hover:scale-105 transition-all shadow-lg shadow-orange-900/30 flex items-center gap-2"
-            >
-              {t('homepage.hero.cta_primary', `Start Free ${PRICING_CONFIG.trialDays ?? 14}-Day Trial`)} <ArrowRight className="w-4 h-4" />
-            </Link>
-            <a
-              href={supportWhatsAppUrl}
-              className="bg-white text-imboni-blue px-8 py-3.5 rounded-xl font-semibold text-base hover:bg-slate-100 hover:scale-105 transition-all shadow-lg flex items-center gap-2"
-            >
-              <MessageCircle className="w-4 h-4" /> {t('homepage.hero.cta_talk_to_team', 'Talk to Our Team')}
-            </a>
-            <Link
-              href="#pricing"
-              className="bg-white/10 backdrop-blur-sm border-2 border-white/30 text-white px-8 py-3.5 rounded-xl font-semibold text-base hover:bg-white/20 hover:scale-105 transition-all"
-            >
-              {t('homepage.hero.cta_secondary', 'View Pricing')}
-            </Link>
+
+          {/* Right: venue visual */}
+          <div className="relative z-10 hidden sm:block">
+            <HeroVenueVisual />
+            <p className="text-center text-white/70 text-xs mt-3">
+              {t('homepage.hero.venue_note', 'Unified. Intelligent. Reliable.')}
+            </p>
           </div>
         </div>
       </section>
 
-      {/* ── REAL-TIME OS CAROUSEL ── */}
+{/* ── REAL-TIME OS CAROUSEL ── */}
       <section className="py-12 px-4 bg-white border-t border-slate-100">
         <div className="max-w-7xl mx-auto">
           <div className="flex items-center justify-between mb-4">
@@ -983,8 +984,8 @@ export default function HomePage() {
 
           <div className="text-center">
             <div className="bg-gradient-to-r from-imboni-orange/10 to-imboni-blue/10 border border-imboni-orange/20 rounded-2xl p-6 mb-8 max-w-3xl mx-auto">
-              <p className="text-gray-700 font-medium text-lg" suppressHydrationWarning>
-                {t('homepage.pricing_preview.founding_note', '🎉 Founding Hospitality Business Program members receive 50% lifetime discount on all plans')} — <a href="#founding-program" className="text-imboni-orange hover:text-imboni-blue transition font-semibold">{t('homepage.pricing_preview.founding_link', 'Learn more below ↓')}</a>
+                            <p className="text-gray-700 font-medium text-lg" suppressHydrationWarning>
+                {t('homepage.pricing_preview.note', 'All plans include a 14-day free trial. Choose monthly or annual billing.')}
               </p>
             </div>
             <Link
@@ -1089,114 +1090,6 @@ export default function HomePage() {
               <p className="text-gray-700" suppressHydrationWarning>
                 {t('homepage.why_now.replay', "You can't reconstruct what went wrong last Friday. Service Replay™ lets you replay any service period event-by-event.")}
               </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ── FOUNDING HOSPITALITY BUSINESS PROGRAM ── */}
-      <section id="founding-program" className="py-20 px-4 bg-gradient-to-br from-imboni-blue via-imboni-blue to-indigo-700 text-white relative overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_rgba(231,111,81,0.15),_transparent_60%)]" />
-        <div className="max-w-5xl mx-auto relative z-10">
-          <div className="text-center mb-12">
-            <div className="inline-block bg-imboni-orange/20 border border-imboni-orange/30 text-white px-4 py-2 rounded-full text-sm font-semibold mb-4">
-              <Star className="w-4 h-4 inline mr-2" />
-              {t('homepage.founding_program.badge', 'Limited Early-Adopter Program')}
-            </div>
-            <h2 className="text-4xl md:text-5xl font-bold mb-4" suppressHydrationWarning>
-              {t('homepage.founding_program.title', 'Founding Hospitality Business Program')}
-            </h2>
-            <p className="text-white/90 text-lg md:text-xl max-w-3xl mx-auto leading-relaxed" suppressHydrationWarning>
-              {t('homepage.founding_program.subtitle', 'Join the first 100 hospitality businesses to shape the future of hospitality operations.')}
-            </p>
-          </div>
-          
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-10">
-            <div className="bg-white/10 backdrop-blur-sm border border-white/20 rounded-2xl p-6">
-              <div className="flex items-start gap-4">
-                <div className="w-12 h-12 rounded-xl bg-imboni-orange flex items-center justify-center flex-shrink-0">
-                  <Tag className="w-6 h-6 text-white" />
-                </div>
-                <div>
-                  <h3 className="font-semibold text-xl mb-2" suppressHydrationWarning>
-                    {t('homepage.founding_program.benefit_1_title', '50% Lifetime Discount')}
-                  </h3>
-                  <p className="text-white/80 leading-relaxed" suppressHydrationWarning>
-                    {t('homepage.founding_program.benefit_1_desc', 'Lock in 50% off your subscription for as long as you remain a customer. No expiration.')}
-                  </p>
-                </div>
-              </div>
-            </div>
-            
-            <div className="bg-white/10 backdrop-blur-sm border border-white/20 rounded-2xl p-6">
-              <div className="flex items-start gap-4">
-                <div className="w-12 h-12 rounded-xl bg-imboni-orange flex items-center justify-center flex-shrink-0">
-                  <Users className="w-6 h-6 text-white" />
-                </div>
-                <div>
-                  <h3 className="font-semibold text-xl mb-2" suppressHydrationWarning>
-                    {t('homepage.founding_program.benefit_2_title', 'Direct Founder Support')}
-                  </h3>
-                  <p className="text-white/80 leading-relaxed" suppressHydrationWarning>
-                    {t('homepage.founding_program.benefit_2_desc', 'Get priority onboarding and direct access to the founding team for support and guidance.')}
-                  </p>
-                </div>
-              </div>
-            </div>
-            
-            <div className="bg-white/10 backdrop-blur-sm border border-white/20 rounded-2xl p-6">
-              <div className="flex items-start gap-4">
-                <div className="w-12 h-12 rounded-xl bg-imboni-orange flex items-center justify-center flex-shrink-0">
-                  <Sparkles className="w-6 h-6 text-white" />
-                </div>
-                <div>
-                  <h3 className="font-semibold text-xl mb-2" suppressHydrationWarning>
-                    {t('homepage.founding_program.benefit_3_title', 'Early Access to New Capabilities')}
-                  </h3>
-                  <p className="text-white/80 leading-relaxed" suppressHydrationWarning>
-                    {t('homepage.founding_program.benefit_3_desc', 'Be the first to access selected new features and capabilities as they launch.')}
-                  </p>
-                </div>
-              </div>
-            </div>
-            
-            <div className="bg-white/10 backdrop-blur-sm border border-white/20 rounded-2xl p-6">
-              <div className="flex items-start gap-4">
-                <div className="w-12 h-12 rounded-xl bg-imboni-orange flex items-center justify-center flex-shrink-0">
-                  <Megaphone className="w-6 h-6 text-white" />
-                </div>
-                <div>
-                  <h3 className="font-semibold text-xl mb-2" suppressHydrationWarning>
-                    {t('homepage.founding_program.benefit_4_title', 'Shape Platform Development')}
-                  </h3>
-                  <p className="text-white/80 leading-relaxed" suppressHydrationWarning>
-                    {t('homepage.founding_program.benefit_4_desc', 'Direct input on roadmap priorities — your operational needs help guide what we build next.')}
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="text-center">
-            <div className="inline-flex items-center gap-2 bg-white/10 backdrop-blur-sm border border-white/20 px-4 py-2 rounded-lg mb-6">
-              <Clock className="w-4 h-4" />
-              <span className="text-sm font-medium" suppressHydrationWarning>
-                {t('homepage.founding_program.limited', 'Limited to first 100 hospitality businesses')}
-              </span>
-            </div>
-            <div className="flex flex-wrap justify-center gap-4">
-              <Link
-                href="/signup"
-                className="bg-imboni-orange text-white px-8 py-4 rounded-xl font-semibold text-lg hover:bg-accent-dark hover:scale-105 transition-all shadow-lg flex items-center gap-2"
-              >
-                {t('homepage.founding_program.cta', 'Join Founding Program')} <ArrowRight className="w-5 h-5" />
-              </Link>
-              <a
-                href={supportWhatsAppUrl}
-                className="bg-white/10 backdrop-blur-sm border-2 border-white/30 text-white px-8 py-4 rounded-xl font-semibold text-lg hover:bg-white/20 hover:scale-105 transition-all flex items-center gap-2"
-              >
-                <MessageCircle className="w-5 h-5" /> {t('homepage.founding_program.learn_more', 'Learn More')}
-              </a>
             </div>
           </div>
         </div>
