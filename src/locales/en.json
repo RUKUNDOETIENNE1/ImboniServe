@@ -482,10 +482,10 @@
       "subtitle": "All plans include WhatsApp integration, mobile money, and a 14-day free trial. No credit card required.",
       "monthly": "Monthly",
       "annual": "Annual",
-      "save_25": "Save 25%",
       "per_month": "/ month",
       "billed_annually": "Billed annually",
-      "choose_plan": "Choose {{plan}}"
+      "choose_plan": "Choose {{plan}}",
+      "save_20": "Save 20%"
     },
     "cta": {
       "ready": "Ready to get started?",
@@ -604,7 +604,7 @@
       "starting_at": "Starting at",
       "per_month": "/ month",
       "starter_desc": "Perfect for single-location hospitality businesses getting started with modern operations.",
-      "annual_savings": "Annual billing saves 25% (equivalent to 3 free months)",
+      "annual_savings": "Annual billing saves 20% (two months free per year)",
       "scale": "Plans scale from single locations to multi-branch enterprises.",
       "all_plans_include": "All Plans Include",
       "feature_1": "QR ordering, POS, and kitchen operations",
@@ -978,7 +978,6 @@
       "tablesSeats": "Tables & Seats",
       "menuBuilder": "Menu Builder",
       "qrBuilder": "QR Builder",
-      "digitalExperience": "Digital Experience",
       "siteBuilder": "Site Builder",
       "templates": "Templates",
       "content": "Content (CMS)",
@@ -1545,7 +1544,6 @@
     "launch_badge": "🎉 Launch Special - 50% OFF All Plans!",
     "monthly": "Monthly",
     "annual": "Annual",
-    "save_25": "Save 25%",
     "choose": "Choose",
     "per_month": "/ month",
     "per_year": " / year",
@@ -1700,7 +1698,8 @@
     "feature_discovery_listing": "Discovery Listing",
     "feature_site_builder": "Site Builder",
     "feature_inventory": "Inventory",
-    "feature_contacts": "Contacts"
+    "feature_contacts": "Contacts",
+    "save_20": "Save 20%"
   },
   "faq": {
     "title_page": "FAQ — Imboni Serve",
