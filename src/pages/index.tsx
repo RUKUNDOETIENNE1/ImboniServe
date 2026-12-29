@@ -361,7 +361,7 @@ export default function HomePage() {
           operatingSystem: 'Web',
           offers: {
             '@type': 'Offer',
-            price: '15000',
+            price: '12000',
             priceCurrency: displayCurrency,
           },
           url: `${siteUrl}/`,
@@ -944,7 +944,7 @@ export default function HomePage() {
                 </p>
                 <div className="flex items-center gap-2 text-green-600 font-medium mb-2">
                   <Check className="w-5 h-5" />
-                  <span suppressHydrationWarning>{t('homepage.pricing_preview.annual_savings', 'Annual billing saves 25% (equivalent to 3 free months)')}</span>
+                  <span suppressHydrationWarning>{t('homepage.pricing_preview.annual_savings', 'Annual billing saves 20% (two months free per year)')}</span>
                 </div>
                 <div className="flex items-center gap-2 text-gray-600">
                   <TrendingUp className="w-5 h-5" />

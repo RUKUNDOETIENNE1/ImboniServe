@@ -483,10 +483,10 @@
       "subtitle": "Gahunda zose zirimo guhuza WhatsApp, amafaranga ya terefone, n'igerageza rya kubuntu ry'iminsi 14. Nta karita y'inguzanyo ikenewe.",
       "monthly": "Buri kwezi",
       "annual": "Buri mwaka",
-      "save_25": "Kuzigama 25%",
       "per_month": "/ ukwezi",
       "billed_annually": "Kwishyurwa buri mwaka",
-      "choose_plan": "Hitamo {{plan}}"
+      "choose_plan": "Hitamo {{plan}}",
+      "save_20": "Kuzigama 20%"
     },
     "cta": {
       "ready": "Witeguye gutangira?",
@@ -605,7 +605,7 @@
       "starting_at": "Bitangirira kuri",
       "per_month": "/ ukwezi",
       "starter_desc": "Bikwiriye ubucuruzi bufite ishami rimwe bushaka gutangira gukoresha uburyo bugezweho bwo gucunga ibikorwa.",
-      "annual_savings": "Wishyuye umwaka wose ubona igabanyirizwa rya 25% (bingana n'amezi 3 y'ubuntu).",
+      "annual_savings": "Wishyuye umwaka wose ubona igabanyirizwa rya 20% (amezi abiri y'ubuntu ku mwaka).",
       "scale": "Gahunda zacu zikurana n'ubucuruzi bwawe, uhereye ku ishami rimwe ukageza ku mashami menshi.",
       "all_plans_include": "Buri Gahunda Irimo",
       "feature_1": "Komande za QR, POS n'Imicungire y'Igikoni",
@@ -979,7 +979,6 @@
       "tablesSeats": "Ameza & Intebe",
       "menuBuilder": "Gukora Menu",
       "qrBuilder": "Gukora QR",
-      "digitalExperience": "Ihuriro rya Digitale",
       "siteBuilder": "Gukora Urubuga",
       "templates": "Inyandikorugero",
       "content": "Ibirimo (CMS)",
@@ -1546,7 +1545,6 @@
     "launch_badge": "🎉 Igabanyirizwa rya 50% rya Launch kuri Gahunda Zose!",
     "monthly": "Buri kwezi",
     "annual": "Buri mwaka",
-    "save_25": "Bika 25%",
     "choose": "Hitamo",
     "per_month": "/ ukwezi",
     "per_year": "/ mwaka",
@@ -1701,7 +1699,8 @@
     "feature_discovery_listing": "Kugaragara kuri Discovery",
     "feature_site_builder": "Kubaka urubuga (Site Builder)",
     "feature_inventory": "Ububiko",
-    "feature_contacts": "Contacts"
+    "feature_contacts": "Contacts",
+    "save_20": "Bika 20%"
   },
   "faq": {
     "title_page": "Ibibazo Bikunze Kubazwa — Imboni Serve",

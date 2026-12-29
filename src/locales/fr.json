@@ -550,10 +550,10 @@
       "subtitle": "Tous les plans incluent l'intégration WhatsApp, l'argent mobile et un essai gratuit de 14 jours. Aucune carte de crédit requise.",
       "monthly": "Mensuel",
       "annual": "Annuel",
-      "save_25": "Économisez 25%",
       "per_month": "/ mois",
       "billed_annually": "Facturé annuellement",
-      "choose_plan": "Choisir {{plan}}"
+      "choose_plan": "Choisir {{plan}}",
+      "save_20": "Économisez 20 %"
     },
     "cta": {
       "ready": "Prêt à commencer?",
@@ -609,7 +609,7 @@
       "starting_at": "À partir de",
       "per_month": "/ mois",
       "starter_desc": "Idéal pour les établissements disposant d'un seul site qui souhaitent moderniser leurs opérations.",
-      "annual_savings": "La facturation annuelle vous permet d'économiser 25 % (l'équivalent de 3 mois gratuits).",
+      "annual_savings": "La facturation annuelle vous permet d'économiser 20 % (deux mois gratuits par an).",
       "scale": "Des offres qui évoluent avec votre entreprise, d'un seul établissement jusqu'aux entreprises multi-sites.",
       "all_plans_include": "Tous les Plans Incluent",
       "feature_1": "Commandes par QR, POS et gestion de cuisine",
@@ -977,7 +977,6 @@
       "tablesSeats": "Tables & Sièges",
       "menuBuilder": "Créateur de menu",
       "qrBuilder": "Créateur de QR",
-      "digitalExperience": "Expérience digitale",
       "siteBuilder": "Créateur de site",
       "templates": "Modèles",
       "content": "Contenu (CMS)",
@@ -1548,7 +1547,6 @@
     "launch_badge": "🎉 Offre de Lancement - 50% de Réduction sur Tous les Plans!",
     "monthly": "Mensuel",
     "annual": "Annuel",
-    "save_25": "Économisez 25%",
     "choose": "Choisir",
     "per_month": "/ mois",
     "per_year": " / an",
@@ -1679,7 +1677,8 @@
     "feature_discovery_listing": "Fiche Découverte",
     "feature_site_builder": "Créateur de site",
     "feature_inventory": "Stock",
-    "feature_contacts": "Contacts"
+    "feature_contacts": "Contacts",
+    "save_20": "Économisez 20 %"
   },
   "faq": {
     "title_page": "FAQ — Imboni Serve",

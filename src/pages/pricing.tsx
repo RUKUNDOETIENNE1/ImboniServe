@@ -41,6 +41,7 @@ export default function Pricing() {
           <p className="text-lg text-gray-700 mb-2" suppressHydrationWarning>{t('pricing.tagline', 'Unified. Intelligent. Reliable.')}</p>
           <p className="text-xl text-gray-600 max-w-2xl mx-auto mb-4">
             {t('pricing.subheading', 'Choose the perfect plan for your hospitality business. All plans include WhatsApp integration and mobile money support.')}
+            <p className="text-xs text-gray-500 mt-2" suppressHydrationWarning>{t('pricing.vat_note', 'All prices are VAT-inclusive. No hidden fees.')}</p>
           </p>
           <div className="inline-block bg-gradient-to-r from-green-500 to-emerald-600 text-white px-6 py-2 rounded-full font-semibold mb-8">
             🎉 {t('pricing.launch_badge', 'Launch Special: 50% OFF All Plans!')}
@@ -73,7 +74,7 @@ export default function Pricing() {
             >
               {t('pricing.annual', 'Annual')}
               <span className="ml-2 text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full">
-                {t('pricing.save_25', 'Save 25%')}
+                {t('pricing.save_20', 'Save 20%')}
               </span>
             </button>
           </div>
@@ -139,7 +140,7 @@ export default function Pricing() {
                       </div>
                       {plan.monthlyPrice && plan.annualMonthly && (
                         <div className="text-xs text-green-600 font-medium mt-1" suppressHydrationWarning>
-                          {t('pricing.save_25', 'Save 25%')} ({formatCurrency((plan.monthlyPrice - plan.annualMonthly) * 12, currency)}{t('pricing.per_year', ' / year')})
+                          {t('pricing.save_20', 'Save 20%')} ({formatCurrency((plan.monthlyPrice - plan.annualMonthly) * 12, currency)}{t('pricing.per_year', ' / year')})
                         </div>
                       )}
                     </>

@@ -592,12 +592,11 @@ export default function Settings() {
                   <div className="flex items-center justify-between mb-4">
                     <div>
                       <p className="text-sm text-blue-700 mb-1">Current Plan</p>
-                      <p className="text-3xl font-bold text-blue-900">Growth</p>
+                      <p className="text-3xl font-bold text-blue-900">Manage Subscription</p>
                     </div>
-                    <span className="px-3 py-1 bg-green-500/20 text-green-700 rounded-full text-sm font-medium">Active</span>
+                    <span className="px-3 py-1 bg-blue-500/20 text-blue-700 rounded-full text-sm font-medium">Billing</span>
                   </div>
-                  <p className="text-sm text-blue-800 mb-2"><CurrencyDisplay amount={10000} /> / month (annual billing)</p>
-                  <p className="text-xs text-green-700 font-medium">💰 Save 25% with annual billing</p>
+                  <p className="text-sm text-blue-800 mb-2">View your plan and billing details on the pricing page.</p>
                 </div>
                 <div className="space-y-4" id="invoices">
                   <a href="/pricing" className="inline-block bg-gradient-to-r from-imboni-orange to-orange-500 text-white px-6 py-2.5 rounded-xl hover:shadow-lg hover:shadow-orange-200 transition-all">

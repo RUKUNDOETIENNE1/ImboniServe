@@ -71,7 +71,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       billingCycle as BillingCycle,
       business
     )
-    const foundingDiscountApplied = !!business.isFoundingMember
+    const foundingDiscountApplied = false
 
     // Route to appropriate provider based on payment method
     let providerType: PaymentProviderType
