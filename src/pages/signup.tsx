@@ -166,7 +166,7 @@ export default function Signup() {
         {/* Trial banner - only for hospitality businesses */}
         {(['RESTAURANT','HOTEL','CAFE','BAR'] as const).includes(formData.businessType as any) && (
           <div className="bg-gradient-imboni text-white text-center text-sm font-medium px-4 py-2.5 rounded-xl mb-4">
-            🎉 <TrialLengthLabel />. 50% OFF launch pricing.
+            🎉 <TrialLengthLabel />.
           </div>
         )}
         <div className="text-center mb-8">

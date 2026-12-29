@@ -157,6 +157,25 @@ async function main() {
         priceCents: 25000000, // 250,000 RWF monthly
         annualPriceCents: 240000000, // 2,400,000 RWF/year (200,000/month, 20% discount)
         currency: 'RWF',
+        maxUsers: null,
+        maxMenuItems: null,
+        whatsappIncluded: true,
+        supportLevel: '24/7',
+        features: [
+          'Everything in Business plan',
+          'Unlimited branches & outlets',
+          'KDS Advanced (course firing, expo mode)',
+          'Inventory alerts',
+          'Optimization hub',
+          'Service Replay™',
+          'A/B Testing for menus',
+          'CFO Dashboard',
+          'CEO Dashboard',
+          'Revenue intelligence',
+          'Unlimited AI credits',
+          '100 GB storage',
+          'Priority support'
+        ],
         isActive: true
       }
     }),

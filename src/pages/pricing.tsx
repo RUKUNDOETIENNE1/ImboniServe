@@ -43,10 +43,6 @@ export default function Pricing() {
             {t('pricing.subheading', 'Choose the perfect plan for your hospitality business. All plans include WhatsApp integration and mobile money support.')}
             <p className="text-xs text-gray-500 mt-2" suppressHydrationWarning>{t('pricing.vat_note', 'All prices are VAT-inclusive. No hidden fees.')}</p>
           </p>
-          <div className="inline-block bg-gradient-to-r from-green-500 to-emerald-600 text-white px-6 py-2 rounded-full font-semibold mb-8">
-            🎉 {t('pricing.launch_badge', 'Launch Special: 50% OFF All Plans!')}
-          </div>
-
           {/* Currency Selector */}
           <div className="flex justify-center mb-6">
             <CurrencySelector value={currency} onChange={setCurrency} />

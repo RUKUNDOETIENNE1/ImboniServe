@@ -285,7 +285,6 @@
   "homepage": {
     "nav_tagline": "Gérez plus intelligemment. Servez mieux.",
     "hero": {
-      "launch_badge": "Offre de Lancement — 50% de Réduction sur Tous les Plans",
       "title": "Transformez Chaque Table en",
       "title_highlight": "Revenus Plus Rapides",
       "subtitle": "Réduisez les temps d'attente, servez plus de clients et rationalisez vos opérations : commande QR, POS et informations IA sur une seule plateforme.",
@@ -617,27 +616,9 @@
       "feature_3": "Intégration WhatsApp et paiements Mobile Money",
       "feature_4": "Rapports et analyses",
       "enterprise_note": "Des offres Enterprise avec une tarification personnalisée sont disponibles pour les entreprises multi-sites et les besoins avancés.",
-      "founding_note": "🎉 Les membres du Founding Hospitality Business Program bénéficient d'une réduction de 50 % à vie sur tous les plans.",
-      "founding_link": "En savoir plus ci-dessous ↓",
       "view_full_pricing": "Voir Tous les Tarifs",
       "help": "Besoin d'aide pour choisir ?",
       "chat": "Discutez avec nous sur WhatsApp"
-    },
-    "founding_program": {
-      "badge": "Programme Limité des Premiers Utilisateurs",
-      "title": "Programme Fondateur des Entreprises d'Hôtellerie",
-      "subtitle": "Rejoignez les 100 premiers établissements qui contribueront à construire l'avenir de l'hôtellerie.",
-      "benefit_1_title": "50 % de Réduction à Vie",
-      "benefit_1_desc": "Conservez une réduction de 50 % aussi longtemps que vous restez client. Sans expiration.",
-      "benefit_2_title": "Support Direct des Fondateurs",
-      "benefit_2_desc": "Profitez d'un accompagnement prioritaire et d'un accès direct à l'équipe fondatrice.",
-      "benefit_3_title": "Accès Anticipé aux Nouvelles Fonctionnalités",
-      "benefit_3_desc": "Soyez parmi les premiers à découvrir et utiliser les nouvelles fonctionnalités.",
-      "benefit_4_title": "Contribuez à l'Évolution de la Plateforme",
-      "benefit_4_desc": "Vos besoins opérationnels influencent directement les priorités de développement de la plateforme.",
-      "limited": "Limité aux 100 premiers établissements",
-      "cta": "Rejoindre le Programme",
-      "learn_more": "En Savoir Plus"
     }
   },
   "dashboard": {
@@ -1030,7 +1011,6 @@
     "login_subtitle": "Connectez-vous à votre tableau de bord d'hospitalité",
     "signup_subtitle": "Commencez à gérer votre entreprise d'hospitalité aujourd'hui",
     "join_title": "Rejoignez Imboni Serve",
-    "trial_banner": "Essai gratuit de 14 jours — aucune carte de crédit requise. 50% de réduction sur le prix de lancement.",
     "email_login": "Connexion par e-mail",
     "phone_login": "Connexion par téléphone",
     "email_address": "Adresse e-mail",
@@ -1526,7 +1506,6 @@
   },
   "home": {
     "title_page": "Imboni Serve — Système d'Exploitation pour l'Hôtellerie",
-    "launch_badge": "Offre de lancement — 50% de réduction sur tous les plans",
     "hero": {
       "title1": "Transformez chaque table en",
       "title2": "Revenu plus rapide",
@@ -1544,7 +1523,6 @@
     "heading": "Tarifs Simples pour Toutes les Entreprises d'Hôtellerie",
     "subheading": "Choisissez le plan parfait pour votre restaurant, hôtel, bar ou café. Tous les plans incluent l'intégration WhatsApp et le support mobile money.",
     "tagline": "Unifié. Intelligent. Fiable.",
-    "launch_badge": "🎉 Offre de Lancement - 50% de Réduction sur Tous les Plans!",
     "monthly": "Mensuel",
     "annual": "Annuel",
     "choose": "Choisir",
