@@ -106,6 +106,13 @@ export default function SupplierDetailPage() {
   if (loading) {
     return (
       <DashboardLayout>
+      {/* Supplier Marketplace — Coming Soon (not yet operational) */}
+      <div className="bg-amber-50 border-b-2 border-amber-300 px-4 py-3 text-center" role="note">
+        <span className="inline-flex items-center gap-2 text-amber-800 font-semibold text-sm">
+          <span className="rounded-full bg-amber-200 text-amber-900 text-[10px] font-bold px-2 py-0.5 uppercase tracking-wide">Coming Soon</span>
+          The Supplier Marketplace is not yet open. Supplier onboarding, ordering and payments will be available in a future release.
+        </span>
+      </div>
         <div className="flex items-center justify-center min-h-screen">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-imboni-blue"></div>
         </div>
@@ -134,6 +141,12 @@ export default function SupplierDetailPage() {
 
   return (
     <DashboardLayout>
+      <div className="bg-amber-50 border-b-2 border-amber-300 px-4 py-3 text-center" role="note">
+        <span className="inline-flex items-center gap-2 text-amber-800 font-semibold text-sm">
+          <span className="rounded-full bg-amber-200 text-amber-900 text-[10px] font-bold px-2 py-0.5 uppercase tracking-wide">Coming Soon</span>
+          The Supplier Marketplace is not yet open. Supplier onboarding, ordering and payments will be available in a future release.
+        </span>
+      </div>
       <div className="max-w-6xl mx-auto px-4 py-8">
         {/* Header */}
         <div className="bg-gradient-to-r from-imboni-blue to-blue-600 rounded-lg shadow-lg p-8 mb-8 text-white">
