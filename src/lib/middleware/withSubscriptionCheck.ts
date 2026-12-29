@@ -57,7 +57,6 @@ export function withSubscriptionCheck(
         select: {
           trialEndDate: true,
           subscriptions: {
-            where: { status: 'ACTIVE' },
             orderBy: { endDate: 'desc' },
             take: 1,
             select: { endDate: true, status: true },
@@ -70,20 +69,43 @@ export function withSubscriptionCheck(
       const now = new Date()
       const graceCutoff = new Date(now.getTime() - gracePeriodDays * 24 * 60 * 60 * 1000)
 
-      // Check active subscription
-      const activeSub = business.subscriptions[0]
-      if (activeSub) {
-        const expiry = new Date(activeSub.endDate)
-        if (expiry > graceCutoff) {
-          return handler(req, res) // Valid (including grace period)
+      // Server-side subscription state is authoritative (WS-B). Status-aware:
+      const sub = business.subscriptions[0]
+      if (sub) {
+        switch (sub.status) {
+          case 'SUSPENDED':
+            return res.status(402).json({
+              error: 'subscription_suspended',
+              message: 'Your subscription is suspended. Please resolve your payment to continue.',
+              renewUrl: '/billing',
+              suspendedAt: sub.endDate,
+            })
+          case 'PAST_DUE':
+            return res.status(402).json({
+              error: 'payment_required',
+              message: 'Your payment is past due. Please renew to continue.',
+              renewUrl: '/billing',
+              dueDate: sub.endDate,
+            })
+          case 'ACTIVE':
+          case 'CANCELLED': {
+            // Paid-through window: valid until endDate + grace, then blocked.
+            const expiry = new Date(sub.endDate)
+            if (expiry > graceCutoff) {
+              return handler(req, res)
+            }
+            return res.status(402).json({
+              error: 'subscription_expired',
+              message: 'Your subscription has expired. Please renew to continue.',
+              renewUrl: '/pricing',
+              expiredAt: sub.endDate,
+            })
+          }
+          case 'GRACE_PERIOD':
+            return handler(req, res) // Grace semantics: still served
+          default:
+            return handler(req, res) // Unknown future status: do not over-block
         }
-        // Subscription expired beyond grace period
-        return res.status(402).json({
-          error: 'subscription_expired',
-          message: 'Your subscription has expired. Please renew to continue.',
-          renewUrl: '/pricing',
-          expiredAt: activeSub.endDate,
-        })
       }
 
       // Check trial period

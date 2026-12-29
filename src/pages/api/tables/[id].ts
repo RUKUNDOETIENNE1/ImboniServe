@@ -6,6 +6,7 @@ import { TableManagementPluginAdapter } from '@/lib/die/business-as-plugin/table
 import { shadowBindings } from '@/lib/die/business-as-plugin/shadow/shadow-bindings'
 import { routeDomainEvent } from '@/lib/die/business-as-plugin/conversion/event-router'
 import { requiresFeature } from '@/lib/middleware/withFeatureCheck'
+import { withSubscriptionCheck } from '@/lib/middleware/withSubscriptionCheck'
 
 async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
   const ctx = await resolveBusinessContext(req, res)
@@ -133,4 +134,4 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
 // Apply commercial enforcement: Tables require Starter plan or higher
 const handler = requiresFeature('hasTables')(baseHandler)
 
-export default requirePermission('tables.read')(handler)
+export default withSubscriptionCheck(requirePermission('tables.read')(handler))

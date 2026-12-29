@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth/next'
 import { authOptions } from '@/pages/api/auth/[...nextauth]'
 import { prisma } from '@/lib/prisma'
 import { requiresFeature } from '@/lib/middleware/withFeatureCheck'
+import { withSubscriptionCheck } from '@/lib/middleware/withSubscriptionCheck'
 
 async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
   const session = await getServerSession(req, res, authOptions)
@@ -68,4 +69,4 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
 }
 
 // Apply commercial enforcement: Menu requires Starter plan or higher
-export default requiresFeature('hasMenu')(baseHandler)
+export default withSubscriptionCheck(requiresFeature('hasMenu')(baseHandler))

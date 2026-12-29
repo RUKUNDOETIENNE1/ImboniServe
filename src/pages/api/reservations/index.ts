@@ -5,6 +5,7 @@ import { ReservationService } from '@/lib/services/reservation.service'
 import { ingestReservationShadowEvent } from '@/lib/die/business-as-plugin/reservations/reservations.shadow'
 import { PaymentTransactionStatus } from '@prisma/client'
 import { requiresFeature } from '@/lib/middleware/withFeatureCheck'
+import { withSubscriptionCheck } from '@/lib/middleware/withSubscriptionCheck'
 
 async function handler(req: NextApiRequest, res: NextApiResponse) {
   const session = await getServerSession(req, res, authOptions)
@@ -27,7 +28,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
 }
 
 // Apply commercial enforcement: Reservations require Professional plan or higher
-export default requiresFeature('hasReservations')(handler)
+export default withSubscriptionCheck(requiresFeature('hasReservations')(handler))
 
 async function handleGet(req: NextApiRequest, res: NextApiResponse, businessId: string) {
   const { status = 'all' } = req.query

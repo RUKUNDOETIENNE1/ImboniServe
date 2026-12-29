@@ -31,9 +31,10 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
 }
 
 // Apply commercial enforcement: Reservations require Professional plan or higher
-export default requiresFeature('hasReservations')(handler)
+export default withSubscriptionCheck(requiresFeature('hasReservations')(handler))
 
 import { PaymentTransactionStatus } from '@prisma/client'
+import { withSubscriptionCheck } from '@/lib/middleware/withSubscriptionCheck'
 
 async function handlePatch(req: NextApiRequest, res: NextApiResponse, id: string, businessId: string) {
   const { status, depositPaid, tableId } = req.body

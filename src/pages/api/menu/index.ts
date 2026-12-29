@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { requirePermission } from '@/lib/middleware/permission.middleware'
 import { resolveBusinessContext } from '@/lib/api/business-context'
 import { requiresFeature } from '@/lib/middleware/withFeatureCheck'
+import { withSubscriptionCheck } from '@/lib/middleware/withSubscriptionCheck'
 
 async function getHandler(req: NextApiRequest, res: NextApiResponse) {
   try {
@@ -62,4 +63,4 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
 }
 
 // Apply commercial enforcement: Menu requires Starter plan or higher
-export default requiresFeature('hasMenu')(baseHandler)
+export default withSubscriptionCheck(requiresFeature('hasMenu')(baseHandler))

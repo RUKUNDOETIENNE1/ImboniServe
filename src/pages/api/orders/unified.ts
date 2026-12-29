@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma'
 import { successResponse, unauthorizedResponse } from '@/lib/api/response-helpers'
 import { withErrorHandler } from '@/lib/middleware/error-handler.middleware'
 import { requiresFeature } from '@/lib/middleware/withFeatureCheck'
+import { withSubscriptionCheck } from '@/lib/middleware/withSubscriptionCheck'
 
 async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
   const session = await getServerSession(req, res, authOptions)
@@ -62,4 +63,4 @@ async function baseHandler(req: NextApiRequest, res: NextApiResponse) {
 // Apply commercial enforcement: Orders require Starter plan or higher
 const handler = requiresFeature('hasOrders')(baseHandler)
 
-export default withErrorHandler(handler)
+export default withSubscriptionCheck(withErrorHandler(handler))
