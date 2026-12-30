@@ -344,7 +344,9 @@ export default function HomePage() {
   ]
 
   const siteUrl = typeof window !== 'undefined' ? window.location.origin : 'https://imboniserve.com'
-  const displayCurrency = process.env.NEXT_PUBLIC_DISPLAY_CURRENCY || 'RWF'
+  // N-03A: display conversion is not wired — public prices are RWF-only.
+  // NEXT_PUBLIC_DISPLAY_CURRENCY must not relabel unconverted RWF amounts.
+  const displayCurrency = 'RWF'
   const supportWhatsAppUrl = process.env.NEXT_PUBLIC_SUPPORT_WHATSAPP_URL || 'https://wa.me/250735214496'
 
   return (

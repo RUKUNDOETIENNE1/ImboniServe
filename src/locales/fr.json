@@ -1528,6 +1528,7 @@
     "choose": "Choisir",
     "per_month": "/ mois",
     "per_year": " / an",
+    "display_currency_note": "Les prix affichés dans la devise sélectionnée sont des conversions approximatives. La facturation et le paiement sont toujours traités en RWF.",
     "starting_from": "À partir de",
     "billed_annually": "Facturé annuellement",
     "most_popular": "⭐ Le Plus Populaire",

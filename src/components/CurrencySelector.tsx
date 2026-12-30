@@ -5,6 +5,12 @@ interface CurrencySelectorProps {
   value: string
   onChange: (currency: string) => void
   className?: string
+  /**
+   * Optional allow-list of ISO codes to offer. When provided, only these
+   * currencies appear in the dropdown — used by the pricing page to offer
+   * exactly the currencies with valid canonical display rates.
+   */
+  allowedCodes?: string[]
 }
 
 const SUPPORTED_CURRENCIES = [
@@ -17,16 +23,12 @@ const SUPPORTED_CURRENCIES = [
   { code: 'UGX', name: 'Ugandan Shilling', flag: '🇺🇬', symbol: 'USh' },
 ]
 
-export default function CurrencySelector({ value, onChange, className = '' }: CurrencySelectorProps) {
+export default function CurrencySelector({ value, onChange, className = '', allowedCodes }: CurrencySelectorProps) {
   const [isOpen, setIsOpen] = useState(false)
+  const visibleCurrencies = allowedCodes
+    ? SUPPORTED_CURRENCIES.filter(c => allowedCodes.includes(c.code))
+    : SUPPORTED_CURRENCIES
   const selectedCurrency = SUPPORTED_CURRENCIES.find(c => c.code === value) || SUPPORTED_CURRENCIES[0]
-
-  // Save preference to localStorage
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('preferredCurrency', value)
-    }
-  }, [value])
 
   const handleSelect = (code: string) => {
     onChange(code)
@@ -63,7 +65,7 @@ export default function CurrencySelector({ value, onChange, className = '' }: Cu
 
           {/* Dropdown */}
           <div className="absolute right-0 mt-2 w-64 bg-white border border-gray-200 rounded-lg shadow-lg z-20 max-h-80 overflow-y-auto">
-            {SUPPORTED_CURRENCIES.map((currency) => (
+            {visibleCurrencies.map((currency) => (
               <button
                 key={currency.code}
                 onClick={() => handleSelect(currency.code)}

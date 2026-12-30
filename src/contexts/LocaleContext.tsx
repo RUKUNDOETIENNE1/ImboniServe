@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { useSession } from 'next-auth/react';
-import { detectCurrencyFromLocale } from '@/lib/utils/currency';
+import { detectCurrencyFromLocale, isValidCurrency } from '@/lib/utils/currency';
 import { detectUserTimezone } from '@/lib/utils/timezone';
 
 interface LocaleContextType {
@@ -67,8 +67,20 @@ export function LocaleProvider({ children }: LocaleProviderProps) {
             setLocaleState(userPrefs.locale);
           }
         } else {
-          // For anonymous users, detect from browser
-          const detectedCurrency = detectCurrencyFromLocale(navigator.language);
+          // For anonymous users, restore a stored display-currency preference
+          // before falling back to browser detection, so manual selections
+          // survive refreshes.
+          const storedCurrency = (() => {
+            try {
+              return localStorage.getItem('imboni_currency')
+            } catch {
+              return null
+            }
+          })()
+          const detectedCurrency =
+            storedCurrency && isValidCurrency(storedCurrency)
+              ? storedCurrency
+              : detectCurrencyFromLocale(navigator.language)
           const detectedTimezone = detectUserTimezone();
           const detectedLocale = navigator.language.split('-')[0] || 'en';
 

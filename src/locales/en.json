@@ -1526,6 +1526,7 @@
     "choose": "Choose",
     "per_month": "/ month",
     "per_year": " / year",
+    "display_currency_note": "Prices shown in the selected currency are approximate conversions. Billing and payment are always processed in RWF.",
     "billed_annually": "Billed annually",
     "starting_from": "Starting from",
     "most_popular": "⭐ Most Popular",
